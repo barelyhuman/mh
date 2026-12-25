@@ -187,6 +187,15 @@ const app = agent({ name: 'fake' })
       }
       return { stopReason: 'cancelled' }
     }
+    if (text.includes('every element')) {
+      await say([
+        '# Heading one', 'A paragraph with **bold**, *italic*, ~~struck~~, `code` and a [link](https://example.com).',
+        '## Heading two', 'Another paragraph, then a list.', '1. First\n2. Second\n   - nested\n     - deeper', '- a bullet\n- another', '- [x] done\n- [ ] not done',
+        '### Heading three', '> A quoted line.\n>\n> And a second.', '```ts\nconst answer = 42\n```', '---',
+        '| Plan | Events |\n|:--|--:|\n| Free | 1,000,000 |', '![A chart](https://example.com/chart.png)', 'שלום עולם, זוהי פסקה.', '- פריט ראשון\n- פריט שני', 'A claim.[^1]', '[^1]: Where it comes from.',
+      ].join('\n\n'))
+      return { stopReason: 'end_turn' }
+    }
     if (text.includes('markdown')) {
       await say('## Summary\n\nA [link](https://example.com), some `code`:\n\n```ts\nconst answer = 42\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |\n')
       return { stopReason: 'end_turn' }

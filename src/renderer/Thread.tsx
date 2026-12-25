@@ -1,8 +1,7 @@
 import { useLayoutEffect, useRef } from 'react'
 import { LuCircleX, LuLoaderCircle } from 'react-icons/lu'
 import { AGENTS, type AgentName, type Item, type ThreadState } from '../shared/thread'
-import Markdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
+import { Markdown } from './Markdown'
 
 type Tool = Extract<Item, { kind: 'tool' }>
 type Notice = Extract<Item, { kind: 'notice' }>
@@ -85,8 +84,8 @@ export function Thread({ state, agent, onChooseModel, onRetry }: Props) {
       <div className="column">
         {state.items.length === 0 && state.status === 'ready' && <p className="empty">What should we work on?</p>}
         {state.items.map((item, at) => {
-          if (item.kind === 'user') return <div key={item.id} className="user">{item.text}</div>
-          if (item.kind === 'agent') return <div key={item.id} className="agent markdown"><Markdown remarkPlugins={[remarkGfm]}>{item.text}</Markdown></div>
+          if (item.kind === 'user') return <div key={item.id} className="user" dir="auto">{item.text}</div>
+          if (item.kind === 'agent') return <div key={item.id} className="agent markdown"><Markdown text={item.text} /></div>
           if (item.kind === 'tool') {
             return <ToolRow key={item.id} item={item} live={state.status === 'running' && at > lastPrompt} waiting={state.permissions.length > 0} />
           }

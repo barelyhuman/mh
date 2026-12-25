@@ -1,9 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { LuCircleAlert } from 'react-icons/lu'
 import type { Permission } from '../shared/thread'
-import Markdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
 import { label } from './commands'
+import { Markdown } from './Markdown'
 
 /**
  * The option ⌘↵ stands for: only when the agent offers exactly one. pi's extensions
@@ -57,7 +56,7 @@ export function PermissionCard({ permission, context, onAnswer }: Props) {
       <div className="body" ref={body}>
         {/* Focusable, so a long command can be scrolled from the keyboard. */}
         {permission.detail && <pre className="detail" tabIndex={0} aria-label="What will happen">{permission.detail}</pre>}
-        {permission.plan && <div className="plan markdown"><Markdown remarkPlugins={[remarkGfm]}>{permission.plan}</Markdown></div>}
+        {permission.plan && <div className="plan markdown"><Markdown text={permission.plan} /></div>}
       </div>
       {(cut || lines > 8) && <p className="more">{lines > 1 ? `${lines} lines. ` : ''}Scroll to read all of {permission.plan ? 'it' : 'them'}.</p>}
       <div className="choices">
