@@ -1,0 +1,232 @@
+/* Cursor's style: quiet greys, round corners, colour only where it means something. */
+:root {
+  --bg: #f9f8f8; --side: #eeeeee; --card: #ffffff; --text: #1f1f1f; --grey: #5f5f5f; --off: #9a9a9a;
+  --line: #e5e5e5; --strong: #8a8a8a; --hover: #eaeaea; --select: #e2e2e2;
+  --plus: #166b40; --minus: #b01e36; --link: #1b5e9e; --attn: #855400;
+  --mono: 12px/1.6 ui-monospace, Menlo, monospace;
+  color-scheme: light dark;
+  font: 13px/1.6 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #181818; --side: #141414; --card: #1f1f1f; --text: #e8e8e8; --grey: #a0a0a0; --off: #6e6e6e;
+    --line: #2e2e2e; --strong: #6e6e6e; --hover: #242424; --select: #2c2c2c;
+    --plus: #5cc48c; --minus: #ff8592; --link: #80b4f0; --attn: #e3ac52;
+  }
+}
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--text); overflow: hidden; }
+h1, h2, h3, p, pre, ul { margin: 0; }
+ul { list-style: none; padding: 0; }
+h3 { font-size: 12px; font-weight: 400; color: var(--grey); }
+
+/* Buttons: secondary by default, quiet where the class says so. Disabled is an empty outline. */
+button, select, textarea, input { font: inherit; color: inherit; }
+button, select { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 2px 10px; }
+button:hover:not(:disabled), select:hover { background: var(--hover); }
+button:active:not(:disabled) { background: var(--select); }
+button:disabled { background: transparent; color: var(--off); }
+:focus-visible { outline: 2px solid var(--grey); outline-offset: 1px; }
+.quiet, .chooser, .icon, .popup select, .action, .thread-link, .new-thread, .recent button { background: transparent; border-color: transparent; }
+.chooser, .popup select { color: var(--grey); white-space: nowrap; }
+.chooser:hover:not(:disabled), .popup select:hover { color: var(--text); }
+.chooser[aria-expanded='true'] { background: var(--select); color: var(--text); }
+.icon { padding: 2px 6px; color: var(--grey); }
+kbd { font: 11px/1 inherit; font-family: inherit; color: var(--grey); }
+/* Icons take the text's colour and never shrink. */
+svg { flex: none; width: 1em; height: 1em; font-size: 14px; }
+.attn { color: var(--attn); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+.app { display: flex; height: 100%; }
+aside { width: 216px; flex: none; padding: 0 8px 16px; overflow: auto; }
+.sidebar { background: var(--side); border-right: 1px solid var(--line); }
+.info { border-left: 1px solid var(--line); width: 232px; padding: 0 16px 16px; }
+.drag { height: 48px; -webkit-app-region: drag; }
+.empty, .notice, .hint, dt { color: var(--grey); }
+dl { margin: 0; } dt { margin-top: 14px; font-size: 12px; } dd { margin: 0; } .path { word-break: break-all; }
+
+main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.column { width: 100%; max-width: 712px; margin: 0 auto; padding: 0 16px; }
+header { height: 48px; flex: none; container-type: inline-size; -webkit-app-region: drag; }
+header .column { height: 100%; display: flex; align-items: center; gap: 8px; }
+.app[data-sidebar='false'] header .column { padding-left: max(16px, calc(88px - max(0px, (100cqw - 712px) / 2))); }
+header h1 { flex: 1; min-width: 0; font-size: 13px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+header button { -webkit-app-region: no-drag; white-space: nowrap; }
+
+/* The conversation */
+.thread { flex: 1 1 0; min-height: 0; overflow: auto; }
+.thread .column { display: flex; flex-direction: column; gap: 16px; padding-top: 24px; padding-bottom: 16px; min-height: 100%; }
+/* A short conversation sits just above the composer. */
+.thread .column > :first-child { margin-top: auto; }
+.thread .column > * { flex: none; }
+.user { white-space: pre-wrap; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px 14px; overflow-wrap: anywhere; }
+.markdown, .notice, .tool { padding: 0 14px; }
+.markdown { overflow-wrap: anywhere; }
+.markdown > :first-child { margin-top: 0; } .markdown > :last-child { margin-bottom: 0; }
+.markdown h1, .markdown h2, .markdown h3 { font-size: 15px; font-weight: 600; color: var(--text); margin-bottom: 8px; }
+.markdown pre { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; overflow: auto; }
+.markdown code, .error { font: var(--mono); }
+.markdown :not(pre) > code { background: var(--hover); border-radius: 4px; padding: 1px 4px; }
+.markdown a { color: var(--link); }
+.markdown table { border-collapse: collapse; margin: 12px 0; }
+.markdown th, .markdown td { border-bottom: 1px solid var(--line); padding: 4px 24px 4px 0; text-align: left; }
+.tool { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.tool + .tool { margin-top: -12px; }
+.tool code { min-width: 0; font: inherit; color: var(--grey); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tool .verb, .counts, .status { flex: none; white-space: nowrap; }
+.plus { color: var(--plus); } .minus { color: var(--minus); }
+.status { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--grey); }
+.status svg { align-self: center; font-size: 12px; }
+.status.failed { color: var(--minus); }
+.error { white-space: pre-wrap; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; overflow-wrap: anywhere; }
+.retry { padding-bottom: 8px; }
+
+/* Decisions and failures */
+.permission, .failure { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+.permission { border-color: var(--strong); display: flex; flex-direction: column; max-height: max(180px, calc(100vh - 200px)); }
+.ask { display: flex; align-items: center; gap: 8px; }
+.permission .ask > svg { color: var(--attn); }
+.failure .ask > svg { color: var(--minus); }
+.ask h2 { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.ask small { flex: none; color: var(--grey); font-size: 12px; }
+.permission .body { min-height: 0; overflow: auto; }
+.dock { flex: 0 1 auto; min-height: 0; padding-bottom: 8px; }
+/* The whole command, as written: it is what is being approved. */
+.detail { font: var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 30vh; overflow: auto; margin-top: 8px; border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; background: var(--bg); }
+.plan { margin-top: 8px; }
+.plan.markdown { padding: 0; }
+.more, .raw { font-size: 12px; color: var(--grey); margin-top: 4px; }
+.failure p { margin-top: 4px; }
+.failure > p { color: var(--grey); }
+.raw { overflow-wrap: anywhere; }
+.choices { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+
+/* The composer: a pill for a follow-up, a card for anything longer. */
+.composer { flex: none; padding-bottom: 16px; }
+.composer .box { position: relative; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+.composer .box:focus-within { border-color: var(--strong); }
+.composer textarea { width: 100%; min-width: 0; resize: none; field-sizing: content; max-height: 30vh; background: transparent; border: 0; padding: 10px 14px 4px; outline: none; display: block; }
+.composer textarea::placeholder, .search input::placeholder { color: var(--grey); }
+.composer .controls { display: flex; align-items: center; gap: 4px; padding: 6px; min-width: 0; }
+.composer .box.pill { display: flex; align-items: center; border-radius: 20px; }
+.composer .box.pill textarea { flex: 1; padding: 9px 8px 9px 16px; }
+.composer .box.pill .controls { flex: none; max-width: 75%; padding: 5px; }
+.composer .controls > * { flex-shrink: 0; }
+.composer .controls > .workspace, .composer .controls > .model { flex-shrink: 1; min-width: 0; }
+.composer .controls > .send { margin-left: auto; width: 28px; height: 28px; padding: 0; justify-content: center; border-radius: 50%; border-color: transparent; background: var(--text); color: var(--bg); }
+.composer .controls > .send:hover:not(:disabled) { opacity: 0.85; }
+.composer .controls > .send:disabled { background: var(--select); color: var(--grey); }
+.workspace { max-width: 200px; }
+.workspace span, .model span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.model span + span::before { content: '·'; margin-right: 6px; }
+.model .agent-name, .model .level { flex: none; }
+.popup { display: inline-flex; align-items: center; position: relative; }
+.popup select { appearance: none; field-sizing: content; max-width: 180px; padding-right: 28px; }
+.popup svg { position: absolute; right: 8px; pointer-events: none; color: var(--grey); }
+.problem { font-size: 12px; margin-bottom: 6px; border: 1px solid var(--strong); border-radius: 6px; padding: 6px 10px; }
+
+/* A new thread: the question and the composer in the middle, recent threads under it. */
+main[data-fresh] .thread { flex-grow: 1; }
+main[data-fresh] .thread .column { justify-content: flex-end; padding-bottom: 20px; }
+main[data-fresh] .composer { max-width: 652px; }
+main[data-fresh] .composer textarea { padding-top: 14px; }
+.thread .empty { align-self: center; color: var(--text); font-size: 20px; font-weight: 600; }
+.below { flex: 1.4 1 0; min-height: 0; overflow: auto; }
+.recent { max-width: 652px; }
+.recent h3 { padding: 0 10px 4px; }
+.recent button { width: 100%; justify-content: space-between; gap: 16px; }
+.recent span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent small { flex: none; color: var(--grey); font-size: 12px; }
+
+/* Sidebar */
+.sidebar section { margin-bottom: 8px; }
+.sidebar section .empty { font-size: 12px; padding: 0 8px; }
+.sidebar button, .line { min-height: 26px; }
+.new-thread { width: 100%; padding: 2px 8px; }
+.new-thread span { flex: 1; text-align: left; }
+.new-thread[aria-current] { background: var(--select); }
+.line { display: flex; align-items: center; border-radius: 6px; }
+.row:hover { background: var(--hover); }
+.line[data-current] { background: var(--select); }
+.line.heading { justify-content: space-between; margin-top: 6px; }
+.line.heading h3 { min-width: 0; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.thread-link { flex: 1; min-width: 0; padding: 2px 8px; gap: 8px; text-align: left; }
+.thread-link:hover:not(:disabled), .thread-link:active:not(:disabled) { background: transparent; }
+.mark { flex: none; width: 14px; display: flex; justify-content: center; color: var(--grey); }
+.mark i { width: 6px; height: 6px; border-radius: 3px; background: var(--strong); }
+.title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trail { flex: none; font-size: 11px; color: var(--grey); }
+.trail.attn { color: var(--attn); }
+/* The row's action takes the place of its age. */
+.action { min-height: 22px; padding: 2px 6px; color: var(--grey); position: absolute; opacity: 0; }
+.line { position: relative; }
+.action { right: 0; }
+.line:hover .action, .line:focus-within .action { opacity: 1; }
+.line:hover .trail, .line:focus-within .trail { visibility: hidden; }
+/* Room for it, so it never covers a title. */
+.row:hover .thread-link, .row:focus-within .thread-link, .heading:hover h3, .heading:focus-within h3 { padding-right: 30px; }
+.row:hover .trail, .row:focus-within .trail { display: none; }
+
+/* Overlays */
+.scrim { position: fixed; inset: 0; display: flex; justify-content: center; align-items: flex-start; padding-top: 96px; -webkit-app-region: no-drag; }
+.scrim.clear { z-index: 1; }
+.palette, .picker, .confirm { background: var(--card); border: 1px solid var(--strong); border-radius: 12px; }
+.palette { width: min(480px, 90vw); overflow: hidden; display: flex; flex-direction: column; }
+.palette.above { z-index: 2; position: absolute; bottom: calc(100% + 8px); left: 0; width: min(360px, 100%); -webkit-app-region: no-drag; }
+.search { flex: none; display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px; border-bottom: 1px solid var(--line); color: var(--grey); }
+.search input { flex: 1; min-width: 0; border: 0; background: transparent; padding: 8px 0; outline: none; color: var(--text); }
+.palette ul { padding: 4px; max-height: 320px; flex: 0 1 auto; min-height: 0; overflow: auto; }
+.palette li, .picker li[role='option'] { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 2px 10px; border-radius: 6px; }
+.palette li[aria-selected='true'], .picker li[aria-selected='true'] { background: var(--select); }
+.palette li.group, .picker li.group { font-size: 12px; color: var(--grey); padding: 6px 10px 2px; }
+.palette li.group { min-height: 0; }
+.palette li kbd { margin-left: auto; }
+.hint { flex: 1; min-width: 0; text-align: right; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.confirm { width: min(400px, 90vw); padding: 16px; height: fit-content; }
+.confirm h2 { font-size: 13px; font-weight: 600; }
+/* Focus is set by the app, which does not count as "visible" to the browser. */
+.confirm button:focus { outline: 2px solid var(--grey); outline-offset: 1px; }
+.permission .choices button:focus { outline: 2px solid var(--grey); outline-offset: 1px; }
+.confirm p { margin-top: 6px; color: var(--grey); overflow-wrap: anywhere; }
+
+/* Model picker: over the composer, never wider than it. */
+.picker { position: absolute; z-index: 2; left: 0; bottom: calc(100% + 8px); width: min(340px, 100%); overflow: hidden; display: flex; flex-direction: column; outline: none; -webkit-app-region: no-drag; }
+.picker > * { flex: none; }
+.picker button { font-size: 12px; border-color: transparent; background: transparent; }
+.picker button:hover:not(:disabled) { background: var(--hover); }
+.picker button:disabled { pointer-events: none; }
+.picker .tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 6px 0; }
+/* An action, not one of the tabs, so it stands apart from them. */
+.picker .tabs button:not([role]) { margin-left: auto; }
+.picker .tabs button[aria-selected='true'], .picker .thinking button[aria-checked='true'] { background: var(--select); }
+.picker .search .clear { padding: 4px; min-width: 28px; justify-content: center; }
+/* A set height, so the search field stays put as results narrow. Only the list gives way in a short window. */
+.picker > ul { padding: 4px; flex: 0 1 260px; min-height: 0; overflow: auto; }
+.picker li small { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--grey); font-size: 12px; }
+.picker li[aria-selected='true'] small { color: var(--text); }
+.picker li[aria-disabled='true'] { color: var(--off); }
+.picker li .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picker li.none { display: flex; justify-content: center; align-items: center; gap: 8px; padding: 16px 10px; color: var(--grey); overflow-wrap: anywhere; }
+.picker .wait { padding: 6px 14px; font-size: 12px; color: var(--grey); }
+.picker .thinking { display: flex; flex-wrap: wrap; gap: 2px; padding: 6px; border-top: 1px solid var(--line); font-size: 12px; color: var(--grey); }
+/* The label takes its own line, so six levels still fit in one row. */
+.picker .thinking span { width: 100%; padding: 0 8px 2px; }
+.picker .thinking button { flex: 1; justify-content: center; padding: 2px 4px; color: var(--text); }
+.picker .thinking button:disabled { color: var(--off); }
+
+/* In a narrow window the names give way; the controls stay whole. */
+.composer { container-type: inline-size; }
+@container (max-width: 480px) {
+  .composer .model:has(.model-name) .agent-name, .composer .model .level { display: none; }
+  .composer .model .model-name::before { content: none; }
+  .composer .controls > .workspace { min-width: 96px; }
+  /* A long folder name gives way before the model does. */
+  .composer .controls > .model:has(.model-name) { min-width: 88px; }
+}
+@media (max-width: 900px) {
+  aside { width: 184px; }
+}
+main[data-fresh] .retry { display: flex; justify-content: center; }
+main[data-fresh] .thread .notice { align-self: center; }

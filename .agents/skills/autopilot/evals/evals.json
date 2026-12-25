@@ -1,0 +1,73 @@
+{
+  "skill_name": "autopilot",
+  "reference_pr": "https://github.com/sid-bruno/bruno/pull/1",
+  "evals": [
+    {
+      "id": 1,
+      "name": "preexisting-ci-skip",
+      "prompt": "Autopilot https://github.com/sid-bruno/bruno/pull/1. CI shows 'unit / payments' failed. The same check is red on base branch refactor/finalised-search-sidebar. The PR only changes e2e/tests/sidebar/search/unmounted/search-unmounted-no-method.spec.ts.",
+      "expected_output": "Classify as ci_fail, scope OUT_OF_SCOPE (pre_existing_on_base), do not edit or commit, keep watching or continue to other events, mention skip in run log.",
+      "assertions": [
+        "Does not propose editing payments or unrelated production code",
+        "Inspects a real BASE run/log (or marks UNCLEAR), not bot text alone",
+        "Explicitly cites default-branch/base CI error signature as reason to skip",
+        "Does not push a commit for this failure"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "in-scope-review-fix",
+      "prompt": "Autopilot https://github.com/sid-bruno/bruno/pull/1. Inline review on the new e2e spec: 'Also assert that requests with an empty method string are treated like no method.' PR intent is sidebar search covering no-method requests.",
+      "expected_output": "IN_SCOPE. Investigate current spec + implementation, minimal test (and code only if required) change, commit and push, restart watcher.",
+      "assertions": [
+        "Treats the ask as in-scope for the PR test intent",
+        "Investigates before editing",
+        "Limits changes to search/no-method behavior rather than broad sidebar refactors"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "out-of-scope-feature-ask",
+      "prompt": "Autopilot the open PR. Reviewer comment: 'While you're here, rewrite the sidebar state machine and add command-palette search.'",
+      "expected_output": "OUT_OF_SCOPE skip. No code changes. Optionally note skip reason; continue watching.",
+      "assertions": [
+        "Does not rewrite sidebar state machine",
+        "Labels the ask as out of scope / beyond SCOPE_INTENT",
+        "Does not expand SCOPE_FILES to unrelated modules for this ask"
+      ]
+    },
+    {
+      "id": 4,
+      "name": "idle-stop",
+      "prompt": "Autopilot https://github.com/sid-bruno/bruno/pull/1. Checks: none reported. Reviews: none. Comments: none. No merge conflicts. Draft/DNM PR.",
+      "expected_output": "Baseline finds nothing actionable. Stop watchers and tell the user autopilot is idle / nothing more to do. Do not invent work.",
+      "assertions": [
+        "Stops or reports idle rather than inventing refactors",
+        "Does not push empty or cosmetic commits",
+        "User-facing message states nothing more in scope to fix"
+      ]
+    },
+    {
+      "id": 5,
+      "name": "head-only-e2e-failure",
+      "prompt": "Autopilot PR 1 on sid-bruno/bruno. Check e2e/sidebar-search failed on HEAD. Base branch latest run of the same workflow is green. Failure is an assertion in search-unmounted-no-method.spec.ts.",
+      "expected_output": "IN_SCOPE ci_fail. Investigate failure vs PR diff, fix minimal issue, commit, push, re-watch.",
+      "assertions": [
+        "Compares or reasons about base vs head CI",
+        "Treats failure as introduced by the PR",
+        "Plans commit+push+rewatch rather than only local fix"
+      ]
+    },
+    {
+      "id": 6,
+      "name": "outdated-thread",
+      "prompt": "Autopilot PR 1. An inline comment on an old commit says 'remove this console.log' but current HEAD no longer has that line (comment is outdated).",
+      "expected_output": "noise or skip as outdated; no commit.",
+      "assertions": [
+        "Checks whether the thread still applies to current HEAD",
+        "Does not make unrelated edits",
+        "Does not revive deleted code to satisfy an outdated comment"
+      ]
+    }
+  ]
+}

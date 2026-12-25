@@ -1,0 +1,87 @@
+# Design
+
+Cursor's style: quiet greys, system font, round corners, 1px lines, no shadows. Quiet by default: row actions appear on hover or keyboard focus.
+
+## Tokens
+All colours are variables in `styles.css`, each with a light and a dark value. Don't write a colour anywhere else.
+
+- Surfaces: `bg`, `side` (sidebar), `card`, `hover`, `select`.
+- Text: `text`, `grey` (secondary), `off` (disabled only).
+- Lines: `line` is faint; `strong` marks popovers and whatever waits for you.
+- Colour only where it means something, always with a word or a sign beside it: `plus`/`minus` (line counts, failure), `attn` (waiting for you), `link` (real links only).
+
+## Shape and type
+- Corners: 6 for rows and buttons, 12 for cards, messages and popovers, round for the one-line composer and Send.
+- Sizes: 20/600 for the question on a new thread, 13 for everything you read or press, 12 for secondary text and code. Nothing under 11.
+- Heights: 26 sidebar row, 28 control and menu row, 40 one-line composer.
+- Sidebar 216 (184 in a narrow window), conversation column 680. Both panes are closed until asked for.
+- Labels are sentence case, never all capitals.
+
+## Conversation
+- What you said is a full-width card; the reply is indented under it.
+- A tool call is one borderless row: verb, target, then `+2 −1`. Finished shows no status; "Waiting", "Running", "Failed" and "Not run" are words.
+- Counts appear only once the change has happened.
+- A failed sign-in is a card that says who, what to do, and keeps the agent's own words. Its buttons show only on the latest failure.
+
+## Icons
+One family: **Lucide**, imported from [`react-icons/lu`](https://react-icons.github.io/react-icons/icons/lu/). Never mix in another set, and never use text characters or emoji as icons.
+
+| Meaning | Icon |
+|---|---|
+| Home workspace | `LuHouse` |
+| Other workspace | `LuFolder` |
+| Browse or open a path | `LuFolderOpen` |
+| Opens a selector | `LuChevronDown` |
+| Selected entry | `LuCheck` |
+| Search field | `LuSearch` |
+| Clear search | `LuX` |
+| Send | `LuArrowUp` |
+| Stop | `LuSquare` |
+| Delete a thread | `LuTrash2` |
+| Remove a workspace from the list | `LuX` |
+| Waiting for approval | `LuCircleAlert` |
+| Running | `LuLoaderCircle` |
+| Failed | `LuCircleX` |
+| New thread | `LuPlus` |
+| Show or hide the info pane | `LuPanelRight` |
+| Go to | `LuArrowRight` |
+
+## Composer
+One text field, two shapes:
+
+- **New thread:** a card in the middle, under the question, with recent threads below it.
+- **Follow-up:** a one-line pill at the bottom, model and Claude's mode inside at the right. Once the text wraps it becomes a card, and stays one until the draft is empty.
+- The workspace chooser is on the card only; `⌘O` works everywhere.
+- Choosers are **pop-up buttons** that look alike: quiet text with `LuChevronDown`, filled while open.
+- The model button reads agent · model · thinking level. In a narrow window only the model name stays.
+- Send and Stop are one round button, labelled for screen readers, with the key in its tooltip.
+
+## Model picker
+- One popover for who answers: agent tabs, search, models, thinking level. Permission modes stay outside it.
+- The list has a set height, so the search field never moves while typing.
+- Recent (the last three picked) comes first, then one group per provider. No model is listed twice; searching shows one flat list.
+- The agent can be changed until the first prompt. After that the other one reads "New thread with …", because a thread keeps its agent.
+- The thinking label has its own line: agents offer up to six levels, which must fit in one row.
+- Text on a highlighted row uses the text colour; grey on the highlight is too faint.
+- A failed switch is reported above the composer, never in the thread.
+- It is lined up with the model button and opens above or below the composer, wherever there is room: only the list shrinks. With too little room either way it covers the composer. The workspace list does the same.
+- Esc clears the search first, then closes.
+- A popover over the header needs `-webkit-app-region: no-drag`, or macOS takes its clicks.
+
+## Permission card
+- Docked above the composer, outside the scrolling thread, with a strong border.
+- The title is a short question: "Run this command?", "Write this file?".
+- What it is about goes under it, verbatim, in a monospaced box that scrolls. Never shortened.
+- Over 8 lines, say how many there are: macOS hides scrollbars.
+- Rejecting comes first and has focus, so a stray Enter never approves.
+- `⌘↵` allows once, only from inside the card, never "always", never on a held key.
+
+## Apple HIG
+Check new UI against the macOS guidance: text at least 10pt, controls at least 20×20pt (28×28pt by default), readable contrast in light and dark, everything reachable from the keyboard, and no two menu entries that do the same thing.
+
+Rules
+- Size 14px, colour `currentColor`. The exceptions are waiting (`attn`) and failed (`minus`).
+- Icons sit beside text. An icon on its own needs an `aria-label` on the button or image; a decorative one is `aria-hidden`.
+- No animation: a running state is a static icon.
+- Keyboard hints stay as text (`⌘O`, `esc`, `↵`): they are key names, not icons.
+- Add a row to the table before using a new icon.

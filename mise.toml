@@ -1,0 +1,16 @@
+[tools]
+node = "24.24.0"
+pnpm = "10" # mise 2026.1 cannot fetch pnpm 12 release assets
+
+[settings]
+experimental = true # `mise lock` needs it in mise 2026.1
+lockfile = true
+
+[tasks.dev]
+run = "pnpm dev"
+[tasks.verify]
+description = "Types, unit tests with coverage gate, build, UI screenshots and behaviour tests"
+run = "pnpm verify"
+[tasks.evals]
+description = "Behaviour evals against real Claude (uses your account)"
+run = "pnpm evals"

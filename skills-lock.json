@@ -1,0 +1,61 @@
+{
+  "skills": {
+    "autopilot": {
+      "commit": "aa78b6a161b6a69428d729a2b83cc57a452e63cf",
+      "computedHash": "72eacf1df4b3d19acd71fb228a5d1ffd1babde76ddc4a688c82a7af6d7ea25ea",
+      "skillPath": "autopilot/SKILL.md",
+      "source": "barelyhuman/skills",
+      "sourceType": "github"
+    },
+    "comment-on-gh": {
+      "commit": "aa78b6a161b6a69428d729a2b83cc57a452e63cf",
+      "computedHash": "df3e1b14eea46a84a5ff6f5c22be039a70963ed59956ccebad41f4bc7dbc81ad",
+      "skillPath": "comment-on-gh/SKILL.md",
+      "source": "barelyhuman/skills",
+      "sourceType": "github"
+    },
+    "heap-culprits": {
+      "commit": "aa78b6a161b6a69428d729a2b83cc57a452e63cf",
+      "computedHash": "ed6cdcf4d12fe5d3b98bda8e4cb8a0f908a89dae16e479601bed4a35d0a4206c",
+      "skillPath": "heap-culprits/SKILL.md",
+      "source": "barelyhuman/skills",
+      "sourceType": "github"
+    },
+    "mapper": {
+      "commit": "aa78b6a161b6a69428d729a2b83cc57a452e63cf",
+      "computedHash": "7af0637a94b76dfc66ba6d8b8d5b9d3a64ca47d21af67e9b03b819947b7729dd",
+      "skillPath": "mapper/SKILL.md",
+      "source": "barelyhuman/skills",
+      "sourceType": "github"
+    },
+    "merge": {
+      "commit": "aa78b6a161b6a69428d729a2b83cc57a452e63cf",
+      "computedHash": "53004dc442dd3d157b012ae96ceb99ca22b17f5957400e9666074a287b14ab01",
+      "skillPath": "merge/SKILL.md",
+      "source": "barelyhuman/skills",
+      "sourceType": "github"
+    },
+    "refiner": {
+      "commit": "aa78b6a161b6a69428d729a2b83cc57a452e63cf",
+      "computedHash": "f725cd8fede0cfc23552c041fe13a009627c7b0ddf842836a4fa175b1e8cc540",
+      "skillPath": "refiner/SKILL.md",
+      "source": "barelyhuman/skills",
+      "sourceType": "github"
+    },
+    "simplifier": {
+      "commit": "aa78b6a161b6a69428d729a2b83cc57a452e63cf",
+      "computedHash": "5a70172bfca2d1673cfac7ba0b7c544bd37b4e91de84d00eb7002ba7f55e8615",
+      "skillPath": "simplifier/SKILL.md",
+      "source": "barelyhuman/skills",
+      "sourceType": "github"
+    },
+    "test-gaps-comment": {
+      "commit": "aa78b6a161b6a69428d729a2b83cc57a452e63cf",
+      "computedHash": "ee9858c084dc643f824c0d1d82696a879fdac9479a37eb678f956cd89a979231",
+      "skillPath": "test-gaps-comment/SKILL.md",
+      "source": "barelyhuman/skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

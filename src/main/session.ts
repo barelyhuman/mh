@@ -1,0 +1,336 @@
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { existsSync, realpathSync } from 'node:fs'
+import { Readable, Writable } from 'node:stream'
+import {
+  client, methods, ndJsonStream, PROTOCOL_VERSION,
+  type ClientConnection, type NewSessionResponse, type RequestPermissionRequest, type RequestPermissionResponse, type SessionConfigOption, type SessionUpdate,
+} from '@agentclientprotocol/sdk'
+import { initialState, modeKind, reduce, type Chosen, type Event, type Item, type OptionKind, type SignIn, type ThreadState } from '../shared/thread'
+import type { AgentCommand } from './agent'
+import { settings } from './options'
+import { detail, merge, type Call } from './tools'
+
+interface Live {
+  child: ChildProcessWithoutNullStreams
+  connection: ClientConnection
+  sessionId: string
+  stderr: string
+  /** Until the first prompt, anything the agent says is its own preamble or a replay. */
+  prompted: boolean
+  /** A startup banner some adapters send as if it were a reply. */
+  banner: string | null
+}
+
+/** What a stored thread needs to carry on. */
+export interface Saved { items: Item[]; sessionId: string }
+
+/** One thread backed by one ACP agent process. */
+export class Session {
+  state: ThreadState = initialState
+  private live: Live | null = null
+  private waiting = new Map<string, (response: RequestPermissionResponse) => void>()
+  /** The agent's own id for this conversation, used to resume it. */
+  sessionId = ''
+  private stopped = false
+  private commandCalls = new Set<string>()
+  private calls = new Map<string, Call>()
+  /** A model or level change still on its way to the agent. */
+  private switching: Promise<unknown> | null = null
+
+  constructor(private command: AgentCommand, private onChange: (state: ThreadState) => void) {}
+
+  private emit(event: Event): void {
+    this.state = reduce(this.state, event)
+    this.onChange(this.state)
+  }
+
+  private nextId(): string {
+    // Unique across restarts, because restored items keep their ids.
+    return randomUUID()
+  }
+
+  /** `wanted` is applied before the thread is ready, where the agent still offers it. */
+  async open(folder: string, saved?: Saved, wanted: Chosen = {}): Promise<void> {
+    this.dispose()
+    this.sessionId = saved?.sessionId ?? ''
+    this.emit({ type: 'open', folder, items: saved?.items })
+    if (!existsSync(folder)) return this.emit({ type: 'fail', error: `This folder no longer exists: ${folder}` })
+    const child = spawn(this.command.command, this.command.args, { cwd: folder, env: this.command.env, stdio: 'pipe' })
+    const live: Live = { child, connection: null as unknown as ClientConnection, sessionId: '', stderr: '', prompted: false, banner: null }
+    this.live = live
+    child.stderr.on('data', (data) => { live.stderr = (live.stderr + data).slice(-2000) })
+    child.stdin.on('error', () => {})
+    child.on('error', (error) => this.crashed(live, error.message))
+    child.on('exit', (code) => this.crashed(live, `The agent exited (code ${code ?? 'none'}).`))
+
+    try {
+      live.connection = client({ name: 'plan-flow' })
+        .onNotification(methods.client.session.update, ({ params }) => { if (this.live === live) this.update(live, params.update) })
+        .onRequest(methods.client.session.requestPermission, ({ params }) => this.ask(live, params))
+        .connect(ndJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>))
+      const agent = live.connection.agent
+      const init = await agent.request(methods.agent.initialize, { protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
+      let created: { modes?: NewSessionResponse['modes']; configOptions?: SessionConfigOption[] | null } | null = null
+      const can = init.agentCapabilities
+      if (saved?.sessionId && (can?.sessionCapabilities?.resume || can?.loadSession)) {
+        const params = { sessionId: saved.sessionId, cwd: folder, mcpServers: [] }
+        try {
+          // Loading replays the history, which is already stored here and so is ignored.
+          created = can.sessionCapabilities?.resume
+            ? await agent.request(methods.agent.session.resume, params)
+            : await agent.request(methods.agent.session.load, params)
+          live.sessionId = saved.sessionId
+        } catch {
+          // Fall through to a new session; the thread says so below.
+        }
+      }
+      const resumed = created !== null
+      if (!created) {
+        const fresh = await agent.request(methods.agent.session.new, { cwd: folder, mcpServers: [] })
+        live.sessionId = fresh.sessionId
+        const meta = fresh._meta as { piAcp?: { startupInfo?: unknown } } | null | undefined
+        if (typeof meta?.piAcp?.startupInfo === 'string') live.banner = meta.piAcp.startupInfo
+        created = fresh
+      }
+      if (this.live !== live) return
+      this.sessionId = live.sessionId
+      if (!resumed && saved?.items.length) {
+        this.emit({ type: 'notice', id: this.nextId(), text: 'Earlier context could not be restored. The agent starts fresh.' })
+      }
+      const modes = (created.modes?.availableModes ?? []).map((m) => ({ id: m.id, name: m.name }))
+      let mode = created.modes?.currentModeId ?? null
+      // Always start by asking, whatever the agent's own settings say.
+      if (mode !== 'default' && modes.some((m) => m.id === 'default')) {
+        await agent.request(methods.agent.session.setMode, { sessionId: live.sessionId, modeId: 'default' })
+        mode = 'default'
+      }
+      let offered = settings(created.configOptions)
+      // The model first: which thinking levels exist depends on it.
+      for (const kind of ['model', 'thinking'] as const) {
+        const option = offered[kind]
+        const value = wanted[kind]
+        if (!option || !value || value === option.current || !option.choices.some((c) => c.value === value)) continue
+        try {
+          offered = await this.configure(live, option.id, value)
+        } catch {
+          // Stays on the agent's own choice, which the picker shows.
+        }
+      }
+      if (this.live !== live) return
+      // Where thinking is an option, the same levels offered as "modes" would be a second control for it.
+      const thinkingTwice = offered.thinking !== null && modeKind(modes) === 'Thinking'
+      this.emit({
+        type: 'ready', agent: this.command.name ?? init.agentInfo?.title ?? init.agentInfo?.name ?? 'Agent',
+        modes: thinkingTwice ? [] : modes, mode: thinkingTwice ? null : mode, settings: offered,
+      })
+    } catch (error) {
+      this.crashed(live, message(error))
+    }
+  }
+
+  async prompt(text: string): Promise<void> {
+    const live = this.live
+    if (!live || this.state.status !== 'ready' || !text.trim()) return
+    this.stopped = false
+    live.prompted = true
+    this.emit({ type: 'prompt', id: this.nextId(), text })
+    // Enter right after choosing a model must not run the turn on the old one.
+    if (this.switching) {
+      await this.switching
+      if (this.live !== live) return
+      if (this.stopped) return this.emit({ type: 'turnEnd', id: this.nextId(), notice: 'Stopped.' })
+    }
+    try {
+      const result = await live.connection.agent.request(methods.agent.session.prompt, {
+        sessionId: live.sessionId, prompt: [{ type: 'text', text }],
+      })
+      if (this.live !== live) return
+      this.cancelWaiting()
+      this.emit({ type: 'turnEnd', id: this.nextId(), notice: notice(result.stopReason, this.stopped) })
+    } catch (error) {
+      // A failed turn leaves the agent running, so the thread stays usable.
+      if (this.live !== live) return
+      // A closed connection means the agent is gone, not that one turn failed.
+      if (live.connection.signal.aborted) return this.crashed(live, message(error))
+      this.cancelWaiting()
+      this.emit({ type: 'turnEnd', id: this.nextId(), notice: `The turn failed: ${brief(message(error))}`, signIn: signIn(message(error)) })
+    }
+  }
+
+  async stop(): Promise<void> {
+    const live = this.live
+    if (!live || this.state.status !== 'running') return
+    this.stopped = true
+    this.cancelWaiting()
+    await live.connection.agent.notify(methods.agent.session.cancel, { sessionId: live.sessionId })
+  }
+
+  answer(permissionId: string, optionId: string): void {
+    const resolve = this.waiting.get(permissionId)
+    if (!resolve) return
+    this.waiting.delete(permissionId)
+    this.emit({ type: 'permissionDone', id: permissionId })
+    resolve({ outcome: { outcome: 'selected', optionId } })
+  }
+
+  async setMode(mode: string): Promise<void> {
+    const live = this.live
+    if (!live || !this.state.modes.some((m) => m.id === mode)) return
+    await live.connection.agent.request(methods.agent.session.setMode, { sessionId: live.sessionId, modeId: mode })
+    if (this.live === live) this.emit({ type: 'mode', mode })
+  }
+
+  /** Returns why it could not switch, or null. */
+  async setOption(kind: OptionKind, value: string): Promise<string | null> {
+    const live = this.live
+    if (!live || this.state.status !== 'ready') return 'Wait for the agent to be ready.'
+    const option = this.state.settings[kind]
+    if (!option?.choices.some((c) => c.value === value)) return 'That choice is no longer offered.'
+    const change = (this.switching ?? Promise.resolve()).then(() => this.configure(live, option.id, value))
+    const settled: Promise<unknown> = change.catch(() => {}).then(() => { if (this.switching === settled) this.switching = null })
+    this.switching = settled
+    try {
+      const offered = await change
+      if (this.live === live) this.emit({ type: 'settings', settings: offered })
+      return null
+    } catch (error) {
+      return `Could not switch: ${brief(reason(error))}`
+    }
+  }
+
+  private async configure(live: Live, configId: string, value: string) {
+    const response = await live.connection.agent.request(methods.agent.session.setConfigOption, { sessionId: live.sessionId, configId, value })
+    return settings(response.configOptions)
+  }
+
+  dispose(): void {
+    const live = this.live
+    if (!live) return
+    this.live = null
+    this.switching = null
+    this.cancelWaiting()
+    live.connection?.close()
+    live.child.kill()
+  }
+
+  /** Drops the open folder from paths, so the file name stays visible. */
+  private relative(title: string): string {
+    const folder = this.state.folder
+    if (!folder) return title
+    // Agents report resolved paths, which differ from the opened one through symlinks.
+    let real = folder
+    try { real = realpathSync(folder) } catch {}
+    // Only where a path starts, never in the middle of a longer one.
+    return [real, folder].reduce((text, root) => {
+      const prefix = `${root}/`.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      return text.replace(new RegExp(`(^|[\\s'"(])${prefix}(?=[^\\s'")])`, 'g'), '$1')
+    }, title)
+  }
+
+  private crashed(live: Live, reason: string): void {
+    if (this.live !== live) return
+    this.live = null
+    this.cancelWaiting()
+    live.connection?.close()
+    live.child.kill()
+    this.emit({ type: 'fail', error: [reason, live.stderr.trim()].filter(Boolean).join('\n') })
+  }
+
+  private cancelWaiting(): void {
+    for (const resolve of this.waiting.values()) resolve({ outcome: { outcome: 'cancelled' } })
+    this.waiting.clear()
+  }
+
+  private ask(live: Live, request: RequestPermissionRequest): Promise<RequestPermissionResponse> {
+    if (this.live !== live) return Promise.resolve({ outcome: { outcome: 'cancelled' } })
+    const id = this.nextId()
+    const input = request.toolCall.rawInput as { plan?: unknown; method?: unknown; message?: unknown } | undefined
+    const asks = this.question(request.toolCall)
+    return new Promise((resolve) => {
+      this.waiting.set(id, resolve)
+      this.emit({
+        type: 'permission',
+        permission: {
+          id,
+          ...asks,
+          plan: typeof input?.plan === 'string' ? input.plan : null,
+          options: request.options.map((o) => ({ id: o.optionId, name: o.name, kind: o.kind })),
+        },
+      })
+    })
+  }
+
+  /** The card's short question, and verbatim what it is about: the user must see exactly what they approve. */
+  private question(call: RequestPermissionRequest['toolCall']): { title: string; detail: string | null } {
+    const input = call.rawInput as { plan?: unknown; method?: unknown; message?: unknown; command?: unknown; file_path?: unknown } | undefined
+    const title = call.title ?? 'Allow this action?'
+    // A dialog from a pi extension: its first line asks, the rest is what it asks about.
+    if (input?.method === 'select' || input?.method === 'confirm') {
+      const [first, ...rest] = title.split('\n')
+      return { title: first!, detail: [rest.join('\n'), typeof input.message === 'string' ? input.message : ''].filter(Boolean).join('\n') || null }
+    }
+    if (typeof input?.plan === 'string') return { title: 'Approve this plan?', detail: null }
+    const known = merge(this.calls.get(call.toolCallId) ?? {}, call)
+    if (known.kind === 'execute' || this.commandCalls.has(call.toolCallId)) {
+      return { title: 'Run this command?', detail: known.command ?? title }
+    }
+    const paths = call.locations?.map((l) => l.path).join('\n') || known.path
+    if (known.kind === 'edit' && paths) {
+      return { title: `${/^write\b/i.test(known.first ?? '') ? 'Write' : 'Edit'} this file?`, detail: paths }
+    }
+    if (known.kind === 'delete' && paths) return { title: 'Delete this file?', detail: paths }
+    return { title, detail: null }
+  }
+
+  private update(live: Live, update: SessionUpdate): void {
+    // Modes and options may change at any time; nothing else belongs in the thread before a prompt.
+    if (!live.prompted && update.sessionUpdate !== 'current_mode_update' && update.sessionUpdate !== 'config_option_update') return
+    if (update.sessionUpdate === 'agent_message_chunk' && update.content.type === 'text') {
+      const { text } = update.content
+      if (text.trim() === live.banner?.trim()) return
+      // A notification from the agent is not part of its reply.
+      const meta = update._meta as { piAcp?: { notify?: unknown } } | null | undefined
+      this.emit({ type: meta?.piAcp?.notify ? 'notice' : 'chunk', id: this.nextId(), text })
+    } else if (update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update') {
+      if (update.kind === 'execute') this.commandCalls.add(update.toolCallId)
+      // Command lines stay verbatim; other titles lose the folder prefix.
+      const title = update.title && !this.commandCalls.has(update.toolCallId) ? this.relative(update.title) : update.title
+      const call = merge(this.calls.get(update.toolCallId) ?? {}, update)
+      this.calls.set(update.toolCallId, call)
+      this.emit({ type: 'tool', id: update.toolCallId, title: title ?? undefined, status: update.status ?? undefined, ...detail(call, (path) => this.relative(path)) })
+    } else if (update.sessionUpdate === 'current_mode_update') {
+      this.emit({ type: 'mode', mode: update.currentModeId })
+    } else if (update.sessionUpdate === 'config_option_update') {
+      this.emit({ type: 'settings', settings: settings(update.configOptions) })
+    }
+  }
+}
+
+function notice(stopReason: string, stoppedByUser: boolean): string | null {
+  if (stoppedByUser) return 'Stopped.'
+  if (stopReason === 'end_turn') return null
+  if (stopReason === 'cancelled') return 'The agent paused. Reply with what to do next.'
+  return `The turn ended early: ${stopReason}.`
+}
+
+/** Recognised narrowly; anything else stays the agent's own words. */
+function signIn(text: string): SignIn | undefined {
+  const provider = /OAuth refresh failed for ([\w-]+)/.exec(text)?.[1]
+  return provider || text.startsWith('Authentication required') ? { provider: provider ?? null } : undefined
+}
+
+/** ACP wraps what an agent threw as "Internal error", with the cause in its data. */
+function reason(error: unknown): string {
+  const data = (error as { data?: { details?: unknown } } | null)?.data
+  return typeof data?.details === 'string' ? data.details : message(error)
+}
+
+/** Some providers put a whole stack trace in the message. */
+function brief(text: string): string {
+  return text.split(/\n|; details=| url=/)[0]!
+}
+
+function message(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}

@@ -1,0 +1,9 @@
+[[tools.node]]
+version = "24.24.0"
+backend = "core:node"
+"platforms.linux-x64" = { checksum = "sha256:dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937", url = "https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-x64.tar.gz"}
+"platforms.macos-arm64" = { checksum = "sha256:a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14", url = "https://nodejs.org/dist/v24.24.0/node-v24.24.0-darwin-arm64.tar.gz"}
+
+[[tools.pnpm]]
+version = "10.33.4"
+backend = "aqua:pnpm/pnpm"

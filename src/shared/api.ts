@@ -1,0 +1,19 @@
+import type { AgentName, AppState, OptionKind } from './thread'
+
+export interface Api {
+  getState(): Promise<AppState>
+  onState(listener: (state: AppState) => void): () => void
+  /** Both return why the folder could not be opened, or null. */
+  openWorkspace(path: string): Promise<string | null>
+  browse(): Promise<string | null>
+  openThread(id: string): Promise<void>
+  newThread(agent?: AgentName): Promise<void>
+  removeThread(id: string): Promise<void>
+  removeWorkspace(path: string): Promise<void>
+  prompt(text: string): Promise<void>
+  stop(): Promise<void>
+  answer(permissionId: string, optionId: string): Promise<void>
+  setMode(mode: string): Promise<void>
+  /** Returns why it could not switch, or null. */
+  setOption(kind: OptionKind, value: string): Promise<string | null>
+}
