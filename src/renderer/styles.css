@@ -39,7 +39,7 @@ kbd { font-family: inherit; font-size: 11px; line-height: 1; color: var(--grey);
 /* Icons take the text's colour and never shrink. */
 svg { flex: none; width: 1em; height: 1em; font-size: 14px; }
 .attn { color: var(--attn); }
-.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.sr, .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 .app { display: flex; height: 100%; }
 /* The wrapper has the width; it gives way before the conversation gets too narrow. */
@@ -77,14 +77,32 @@ header button { -webkit-app-region: no-drag; white-space: nowrap; }
 .user { white-space: pre-wrap; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px 14px; overflow-wrap: anywhere; }
 .markdown, .notice, .tool { padding: 0 14px; }
 .markdown { overflow-wrap: anywhere; }
-.markdown > :first-child { margin-top: 0; } .markdown > :last-child { margin-bottom: 0; }
-.markdown h1, .markdown h2, .markdown h3 { font-size: 15px; font-weight: 600; color: var(--text); margin-bottom: 8px; }
+/* A reply. Blocks are 8px apart, and a heading has more above it than below. */
+.markdown :where(p, ul, ol, pre, blockquote, table) { margin: 0 0 8px; }
+.markdown :where(h1, h2, h3, h4, h5, h6) { margin: 16px 0 8px; font-size: 13px; font-weight: 700; color: var(--text); }
+.markdown h1 { font-size: 17px; }
+.markdown h2 { font-size: 15px; font-weight: 600; }
+.markdown :where(ul, ol) { padding-inline-start: 24px; }
+.markdown ul { list-style: disc; }
+.markdown ul ul { list-style: circle; }
+.markdown ul ul ul { list-style: square; }
+.markdown :where(li) + li { margin-top: 2px; }
+.markdown :where(li) > :where(ul, ol) { margin: 2px 0 0; }
+.markdown .task-list-item { list-style: none; }
+.markdown input[type='checkbox'] { appearance: none; width: 12px; height: 12px; margin: 0; margin-inline: -20px 8px; vertical-align: -1px; border: 1px solid var(--strong); border-radius: 3px; }
+.markdown input[type='checkbox']:checked { background: var(--text); border-color: var(--text); }
+.markdown input[type='checkbox']:checked::after { content: ''; display: block; width: 4px; height: 7px; margin: 1px 0 0 3px; border: solid var(--bg); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.markdown blockquote { padding-inline-start: 12px; border-inline-start: 1px solid var(--strong); color: var(--grey); }
+.markdown hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
+.markdown .footnotes { margin-top: 16px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 12px; color: var(--grey); }
+.markdown > :first-child, .markdown :where(li, blockquote) > :first-child { margin-top: 0; }
+.markdown > :last-child, .markdown :where(li, blockquote) > :last-child { margin-bottom: 0; }
 .markdown pre { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; overflow: auto; }
 .markdown code, .error { font: var(--mono); }
 .markdown :not(pre) > code { background: var(--hover); border-radius: 4px; padding: 1px 4px; }
 .markdown a { color: var(--link); }
-.markdown table { border-collapse: collapse; margin: 12px 0; }
-.markdown th, .markdown td { border-bottom: 1px solid var(--line); padding: 4px 24px 4px 0; text-align: left; }
+.markdown table { border-collapse: collapse; }
+.markdown th, .markdown td { border-bottom: 1px solid var(--line); padding-block: 4px; padding-inline: 0 24px; text-align: start; }
 .tool { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .tool + .tool { margin-top: -12px; }
 .tool code { min-width: 0; font: inherit; color: var(--grey); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

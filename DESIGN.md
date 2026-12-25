@@ -13,7 +13,7 @@ All colours are variables in `styles.css`, each with a light and a dark value. D
 
 ## Shape and type
 - Corners: 6 for rows and buttons, 12 for cards, messages and popovers, round for the one-line composer and Send.
-- Sizes: 20/600 for the question on a new thread, 13 for everything you read or press, 12 for secondary text and code. Nothing under 11.
+- Sizes: 20/600 for the question on a new thread, 13 for everything you read or press, 12 for secondary text and code. Headings in a reply go up to 17. Nothing under 11.
 - Heights: 26 sidebar row, 28 control and menu row, 40 one-line composer.
 - Sidebar 216 (184 in a narrow window), conversation column 680. Both panes are closed until asked for.
 - Labels are sentence case, never all capitals.
@@ -23,6 +23,17 @@ All colours are variables in `styles.css`, each with a light and a dark value. D
 - A tool call is one borderless row: verb, target, then `+2 −1`. Finished shows no status; "Waiting", "Running", "Failed" and "Not run" are words.
 - Counts appear only once the change has happened.
 - A failed sign-in is a card that says who, what to do, and keeps the agent's own words. Its buttons show only on the latest failure.
+
+## Replies
+Markdown, drawn by `Markdown.tsx` in the thread and in a plan. Style every element it can produce; the app's resets leave lists and paragraphs bare.
+
+- Blocks are 8 apart. A heading has 16 above it.
+- Headings follow the macOS text styles: `#` 17/700, `##` 15/600, every level below 13/700.
+- Bulleted lists show bullets (disc, circle, square by depth). A task list shows its boxes instead.
+- A quote is grey with a `strong` line at its start; a divider is a `line`.
+- Footnotes sit under a `line`, 12 and grey.
+- A picture is a link with its description: the page loads nothing from elsewhere.
+- Each block takes the direction of its own text, so Arabic and Hebrew read from the right. Code stays left to right. Use `start` and `end`, not `left` and `right`.
 
 ## Icons
 One family: **Lucide**, imported from [`react-icons/lu`](https://react-icons.github.io/react-icons/icons/lu/). Never mix in another set, and never use text characters or emoji as icons.

@@ -127,6 +127,20 @@ for (const scheme of ['light', 'dark'] as const) {
   })
 }
 
+for (const scheme of ['light', 'dark'] as const) {
+  test(`screen: every element of a reply, ${scheme}`, async () => {
+    const { page, errors } = await start({ scheme })
+    await ready(page)
+    // Tall enough to hold the whole reply in one picture.
+    await page.setViewportSize({ width: 820, height: 1200 })
+    await send(page, 'every element please')
+    await expect(page.getByText('Where it comes from.')).toBeVisible()
+    await idle(page)
+    await shot(page, `${scheme}-every-element`)
+    expect(errors).toEqual([])
+  })
+}
+
 test('screen: a workspace heading starts a thread there', async () => {
   const { page, project } = await start()
   await ready(page)
