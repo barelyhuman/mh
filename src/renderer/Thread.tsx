@@ -100,7 +100,9 @@ export function Thread({ state, agent, onChooseModel, onRetry }: Props) {
             />
           )
         })}
-        {state.status === 'starting' && <p className="notice">Starting the agent…</p>}
+        {state.status === 'starting' && (
+          <p className="notice" role={state.queued ? 'status' : undefined}>{state.queued ? 'Starting the agent. Your message goes next.' : 'Starting the agent…'}</p>
+        )}
         {state.status === 'running' && state.permissions.length === 0 && <p className="notice" role="status">Working…</p>}
         {state.error && <pre className="error" role="alert">{state.error}</pre>}
       </div>

@@ -334,6 +334,48 @@ describe('thread', () => {
     expect(api.answer).toHaveBeenCalledWith('9', 'yes')
   })
 
+  it('takes a prompt while the agent starts, and offers to stop it', async () => {
+    const { api, push } = setup({ ...ready, status: 'starting' }); await settle()
+    fireEvent.change(prompt(), { target: { value: 'early bird' } })
+    fireEvent.keyDown(prompt(), { key: 'Enter' })
+    expect(api.prompt).toHaveBeenCalledWith('early bird')
+    push({ ...ready, status: 'starting', queued: 'early bird', items: [{ kind: 'user', id: '1', text: 'early bird' }] })
+    expect(screen.getByRole('status').textContent).toBe('Starting the agent. Your message goes next.')
+    // One at a time: the next is kept in the composer.
+    fireEvent.change(prompt(), { target: { value: 'and another' } })
+    fireEvent.keyDown(prompt(), { key: 'Enter' })
+    expect(api.prompt).toHaveBeenCalledTimes(1)
+    expect(prompt().value).toBe('and another')
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
+    expect(api.stop).toHaveBeenCalled()
+  })
+
+  it('holds nothing while there is no daemon to hold it', async () => {
+    const { api } = setup({ ...ready, status: 'starting', queued: undefined }); await settle()
+    fireEvent.change(prompt(), { target: { value: 'too soon' } })
+    fireEvent.keyDown(prompt(), { key: 'Enter' })
+    expect(api.prompt).not.toHaveBeenCalled()
+    expect(prompt().value).toBe('too soon')
+  })
+
+  it('puts an unsent prompt back once, and never over a newer draft', async () => {
+    const { push } = setup(ready); await settle()
+    const failed: ThreadState = { ...ready, status: 'error', error: 'no', unsent: 'early bird' }
+    push(failed)
+    expect(prompt().value).toBe('early bird')
+    fireEvent.change(prompt(), { target: { value: '' } })
+    push({ ...failed })
+    expect(prompt().value).toBe('')
+    fireEvent.change(prompt(), { target: { value: 'newer' } })
+    push({ ...failed, unsent: 'older' })
+    expect(prompt().value).toBe('newer')
+    // The same words, sent and stopped again, come back again.
+    fireEvent.change(prompt(), { target: { value: '' } })
+    push(ready)
+    push(failed)
+    expect(prompt().value).toBe('early bird')
+  })
+
   it('shows progress, errors and a way back', async () => {
     const { api, push } = setup({ ...ready, status: 'starting' }); await settle()
     expect(screen.getByText('Starting the agent…')).toBeTruthy()

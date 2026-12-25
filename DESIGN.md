@@ -63,6 +63,8 @@ One text field, two shapes:
 
 - **New thread:** a card in the middle, under the question, with recent threads below it.
 - **Follow-up:** a one-line pill at the bottom, model and Claude's mode inside at the right. Once the text wraps it becomes a card, and stays one until the draft is empty.
+- Sending never waits for the agent. While it starts, the message appears in the thread with "Starting the agent. Your message goes next.", Send becomes Stop, and it goes the moment the agent is ready. One message waits at a time; a second stays in the composer.
+- A message that could not go (stopped, or the agent failed to start) is marked so in the thread and put back in the composer, unless something newer is there.
 - The workspace chooser is on the card only; `⌘O` works everywhere.
 - Choosers are **pop-up buttons** that look alike: quiet text with `LuChevronDown`, filled while open.
 - The model button reads agent · model · thinking level. In a narrow window only the model name stays.

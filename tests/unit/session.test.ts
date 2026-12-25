@@ -1,9 +1,9 @@
 import { accessSync, constants, existsSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
-import { agentCommand, claudeAdapterPath, cleanEnv, piAdapterPath, piLauncherPath } from '../../src/main/agent'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { agentCommand, agentCommands, claudeAdapterPath, cleanEnv, piAdapterPath, piLauncherPath } from '../../src/main/agent'
 import { Session } from '../../src/main/session'
-import { fakeSession, folder } from './support'
+import { FAKE, fakeSession, folder } from './support'
 import type { ThreadState } from '../../src/shared/thread'
 
 const sessions: Session[] = []
@@ -415,5 +415,56 @@ describe('agent command', () => {
 
   it('accepts another agent command', () => {
     expect(agentCommand('pi', { PLANFLOW_AGENT: '["opencode","acp"]' }, '/e')).toMatchObject({ command: 'opencode', args: ['acp'] })
+  })
+})
+
+describe('a prompt sent while the agent is starting', () => {
+  const starting = (env: Record<string, string> = {}) => {
+    const session = new Session(agentCommands({ ...process.env, ...env, PLANFLOW_AGENT: JSON.stringify(['node', FAKE]) }, process.execPath).pi, () => {})
+    sessions.push(session)
+    return { session, opened: session.open(folder()) }
+  }
+
+  it('is in the thread at once, and goes as soon as the agent is ready', async () => {
+    const { session, opened } = starting({ FAKE_SLOW: '200' })
+    await session.prompt('hello')
+    await session.prompt('a second one waits for its turn')
+    expect(session.state).toMatchObject({ status: 'starting', queued: 'hello', items: [{ kind: 'user', text: 'hello' }] })
+    await opened
+    await vi.waitFor(() => expect(session.state.status).toBe('ready'))
+    expect(session.state).toMatchObject({ queued: null, unsent: null, items: [{ kind: 'user' }, { kind: 'agent', text: 'You said: hello' }] })
+  })
+
+  it('runs on a model picked after it was sent', async () => {
+    const { session, opened } = starting({ FAKE_SLOW: '200' })
+    await opened
+    await vi.waitFor(() => expect(session.state.status).toBe('ready'))
+    const known = session.state.settings
+    const again = session.open(folder(), undefined, {}, known)
+    await session.prompt('which model')
+    void session.setOption('model', 'acme/deep')
+    await again
+    await vi.waitFor(() => expect(session.state.status).toBe('ready'))
+    expect(last(session)).toMatchObject({ text: 'acme/deep high' })
+  })
+
+  it('can be stopped before it goes, and is handed back', async () => {
+    const { session, opened } = starting({ FAKE_SLOW: '200' })
+    await session.prompt('never mind')
+    await session.stop()
+    expect(session.state).toMatchObject({ queued: null, unsent: 'never mind' })
+    expect(last(session)).toMatchObject({ kind: 'notice', text: 'Stopped before it was sent.' })
+    await opened
+    expect(session.state).toMatchObject({ status: 'ready' })
+    expect(session.state.items.map((i) => i.kind)).toEqual(['user', 'notice'])
+  })
+
+  it('is handed back if the agent cannot start', async () => {
+    const { session, opened } = starting({ FAKE_BOOT_FAIL: '1' })
+    await session.prompt('hello')
+    await opened
+    await vi.waitFor(() => expect(session.state.status).toBe('error'))
+    expect(session.state).toMatchObject({ queued: null, unsent: 'hello' })
+    expect(last(session)).toMatchObject({ kind: 'notice', text: 'Not sent: the agent could not start.' })
   })
 })

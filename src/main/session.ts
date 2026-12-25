@@ -151,17 +151,34 @@ export class Session {
         type: 'ready', agent: this.command.name ?? init.agentInfo?.title ?? init.agentInfo?.name ?? 'Agent',
         modes: thinkingTwice ? [] : modes, mode: thinkingTwice ? null : mode, settings: offered,
       })
+      // Not awaited: opening is over once ready, however long the turn takes.
+      const held = this.state.queued
+      if (held) {
+        this.stopped = false
+        this.emit({ type: 'deliver' })
+        void this.send(live, held)
+      }
     } catch (error) {
       this.crashed(live, message(error))
     }
   }
 
+  /** While the agent is starting, one prompt is held for it, so that nobody has to wait to send. */
   async prompt(text: string): Promise<void> {
     const live = this.live
-    if (!live || this.state.status !== 'ready' || !text.trim()) return
+    if (!live || !text.trim()) return
+    if (this.state.status === 'starting') {
+      if (this.state.queued === null) this.emit({ type: 'queue', id: this.nextId(), text })
+      return
+    }
+    if (this.state.status !== 'ready') return
     this.stopped = false
-    live.prompted = true
     this.emit({ type: 'prompt', id: this.nextId(), text })
+    await this.send(live, text)
+  }
+
+  private async send(live: Live, text: string): Promise<void> {
+    live.prompted = true
     // Enter right after choosing a model must not run the turn on the old one.
     if (this.switching) {
       await this.switching
@@ -187,6 +204,7 @@ export class Session {
 
   async stop(): Promise<void> {
     const live = this.live
+    if (this.state.queued !== null) return this.emit({ type: 'unqueue', id: this.nextId(), notice: 'Stopped before it was sent.' })
     if (!live || this.state.status !== 'running') return
     this.stopped = true
     this.cancelWaiting()
@@ -275,6 +293,7 @@ export class Session {
     this.cancelWaiting()
     live.connection?.close()
     live.child.kill()
+    if (this.state.queued !== null) this.emit({ type: 'unqueue', id: this.nextId(), notice: 'Not sent: the agent could not start.' })
     this.emit({ type: 'fail', error: [reason, live.stderr.trim()].filter(Boolean).join('\n') })
   }
 

@@ -507,3 +507,39 @@ describe('spare agents', () => {
     await vi.waitFor(() => expect(spares(a).get('pi')!.session.sessionId).not.toBe(first), { timeout: 3000 })
   })
 })
+
+describe('a prompt sent while the agent is starting', () => {
+  async function slow(root = folder()) {
+    const store = new Store(root)
+    const command = agentCommands({ ...process.env, FAKE_SLOW: '300', PLANFLOW_AGENT: JSON.stringify(['node', FAKE]) }, process.execPath)
+    const threads = new Threads(store, command, root, () => {})
+    made.push({ threads, store })
+    const started = threads.start()
+    await threads.active!.prompt('early bird')
+    return { root, store, threads, started }
+  }
+
+  it('lists and saves the thread as working, before the agent is ready', async () => {
+    const a = await slow()
+    expect(a.threads.busy).toBe(true)
+    expect(a.threads.state().workspaces[0]!.threads).toEqual([expect.objectContaining({ title: 'early bird', running: true })])
+    await a.started
+    await vi.waitFor(() => expect(a.threads.busy).toBe(false))
+    expect(a.store.load(a.threads.state().activeId!)!.items).toHaveLength(2)
+  })
+
+  it('is saved as unsent if the agent is stopped first', async () => {
+    const a = await slow()
+    const id = a.threads.state().activeId!
+    a.threads.dispose()
+    expect(a.store.load(id)!.items.map((i) => i.kind)).toEqual(['user', 'notice'])
+  })
+
+  it('is kept as unsent through a delete and an undo', async () => {
+    const a = await slow()
+    const id = a.threads.state().activeId!
+    await a.threads.removeThread(id)
+    await a.threads.restoreThread()
+    expect(a.store.load(id)!.items.map((i) => i.kind)).toContain('notice')
+  })
+})
