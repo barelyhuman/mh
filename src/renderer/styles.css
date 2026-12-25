@@ -47,7 +47,6 @@ svg { flex: none; width: 1em; height: 1em; font-size: 14px; }
 .pane:has(> .info) { width: 232px; min-width: 184px; }
 aside { flex: 1; min-width: 0; padding: 0 8px 16px; overflow: auto; }
 .sidebar { background: var(--side); }
-.info { padding: 0 16px 16px; }
 /* A 1px line that is 9px to grab. */
 .resizer { flex: none; width: 1px; background: var(--line); position: relative; z-index: 1; cursor: col-resize; -webkit-app-region: no-drag; }
 .resizer::after { content: ''; position: absolute; inset: 0 -4px; }
@@ -56,8 +55,7 @@ aside { flex: 1; min-width: 0; padding: 0 8px 16px; overflow: auto; }
 .sidebar-toggle { position: fixed; top: 10px; left: 80px; height: 28px; z-index: 1; -webkit-app-region: no-drag; }
 .icon[aria-pressed='true'] { color: var(--text); }
 .drag { height: 48px; -webkit-app-region: drag; }
-.empty, .notice, .hint, dt { color: var(--grey); }
-dl { margin: 0; } dt { margin-top: 14px; font-size: 12px; } dd { margin: 0; } .path { word-break: break-all; }
+.empty, .notice, .hint { color: var(--grey); }
 
 main { flex: 1 1 0; min-width: 360px; display: flex; flex-direction: column; }
 .column { width: 100%; max-width: 712px; margin: 0 auto; padding: 0 16px; }
@@ -180,13 +178,15 @@ main[data-fresh] .composer textarea { padding-top: 14px; }
 .trail { flex: none; font-size: 11px; color: var(--grey); }
 .trail.attn { color: var(--attn); }
 /* The row's action takes the place of its age. */
-.action { min-height: 22px; padding: 2px 6px; color: var(--grey); position: absolute; opacity: 0; }
+.action { min-height: 22px; padding: 2px 6px; color: var(--grey); opacity: 0; }
 .line { position: relative; }
-.action { right: 0; }
+.row > .action, .actions { position: absolute; right: 0; }
+.actions { display: flex; }
 .line:hover .action, .line:focus-within .action { opacity: 1; }
 .line:hover .trail, .line:focus-within .trail { visibility: hidden; }
 /* Room for it, so it never covers a title. */
 .row:hover .thread-link, .row:focus-within .thread-link, .heading:hover h3, .heading:focus-within h3 { padding-right: 30px; }
+.heading:hover h3:has(+ .actions > :nth-child(2)), .heading:focus-within h3:has(+ .actions > :nth-child(2)) { padding-right: 56px; }
 .row:hover .trail, .row:focus-within .trail { display: none; }
 
 /* Overlays */

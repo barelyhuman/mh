@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { LuCircleAlert, LuLoaderCircle, LuPlus, LuTrash2, LuX } from 'react-icons/lu'
+import { LuCircleAlert, LuLoaderCircle, LuPlus, LuTrash2 } from 'react-icons/lu'
 import type { AppState, ThreadInfo, WorkspaceInfo } from '../shared/thread'
 import { age } from './age'
 import { label } from './commands'
@@ -8,6 +8,7 @@ interface Props {
   app: AppState
   now: number
   onNew: () => void
+  onNewIn: (workspace: WorkspaceInfo) => void
   onOpen: (id: string) => void
   onRemoveThread: (thread: ThreadInfo) => void
   onThreadMenu: (thread: ThreadInfo) => void
@@ -16,7 +17,7 @@ interface Props {
   onRemoveWorkspace: (workspace: WorkspaceInfo) => void
 }
 
-export function Sidebar({ app, now, onNew, onOpen, onRemoveThread, onRemoveWorkspace, onThreadMenu, toggle }: Props) {
+export function Sidebar({ app, now, onNew, onNewIn, onOpen, onRemoveThread, onRemoveWorkspace, onThreadMenu, toggle }: Props) {
   return (
     <aside className="sidebar" aria-label="Sidebar">
       <div className="drag">{toggle}</div>
@@ -30,9 +31,13 @@ export function Sidebar({ app, now, onNew, onOpen, onRemoveThread, onRemoveWorks
         <section key={workspace.path} aria-label={workspace.name}>
           <div className="line heading">
             <h3 title={workspace.label}>{workspace.name}</h3>
-            {!workspace.home && (
-              <button className="action" aria-label={`Remove workspace ${workspace.name}`} onClick={() => onRemoveWorkspace(workspace)}><LuX aria-hidden /></button>
-            )}
+            <span className="actions">
+              {!workspace.home && (
+                <button className="action" aria-label={`Remove workspace ${workspace.name}`} onClick={() => onRemoveWorkspace(workspace)}><LuTrash2 aria-hidden /></button>
+              )}
+              {/* Last, so it is in the same place on every heading. */}
+              <button className="action" aria-label={`New thread in ${workspace.name}`} title={`New thread in ${workspace.name}`} onClick={() => onNewIn(workspace)}><LuPlus aria-hidden /></button>
+            </span>
           </div>
           {workspace.threads.length === 0 && <p className="empty">No threads yet</p>}
           {workspace.threads.map((thread) => (

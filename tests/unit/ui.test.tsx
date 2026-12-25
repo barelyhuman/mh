@@ -67,7 +67,8 @@ describe('layout', () => {
     key('b'); key('j')
     expect(screen.getByLabelText('Sidebar').textContent).toContain('demo')
     expect(screen.getByLabelText('Sidebar').textContent).toContain('Fix it')
-    expect(screen.getByLabelText('Info').textContent).toContain('/work/demo')
+    // Empty until extensions fill it.
+    expect(screen.getByLabelText('Info').textContent).toBe('')
     cleanup(); setup(ready); await settle()
     expect(screen.getByLabelText('Sidebar')).toBeTruthy()
     key('b')
@@ -76,13 +77,22 @@ describe('layout', () => {
 
   it('shows empty values before anything has loaded', async () => {
     setup(initialState, { workspaces: [], activeId: null }); await settle()
-    key('j')
-    expect(screen.getByLabelText('Info').textContent).toContain('None')
     expect(screen.getByLabelText('Workspace').textContent).toContain('…')
   })
 })
 
 describe('workspaces', () => {
+  it('starts a thread in a workspace from its heading, and goes to the prompt', async () => {
+    const { api } = setup(ready); await settle()
+    key('b')
+    fireEvent.click(screen.getByRole('button', { name: 'New thread in demo' })); await settle()
+    expect(api.newThread).toHaveBeenCalledWith(undefined, '/work/demo')
+    expect(document.activeElement).toBe(screen.getByLabelText('Prompt'))
+    // Home has one too, though it cannot be removed.
+    expect(screen.getByRole('button', { name: 'New thread in home' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Remove workspace home' })).toBeNull()
+  })
+
   const box = () => screen.getByLabelText('Workspaces', { selector: 'input' })
   const options = () => within(screen.getByRole('listbox')).getAllByRole('option').map((o) => o.textContent)
 
@@ -403,8 +413,6 @@ describe('agents', () => {
   it('calls levels offered as modes thinking, not modes', async () => {
     const { api } = setup(thinking); await settle()
     expect(screen.getByLabelText<HTMLSelectElement>('Thinking').value).toBe('medium')
-    key('j')
-    expect(screen.getByLabelText('Info').textContent).toContain('Thinkingmedium')
     key('k')
     expect(screen.queryByRole('option', { name: /^Mode:/ })).toBeNull()
     fireEvent.click(within(screen.getByRole('listbox')).getByRole('option', { name: 'Thinking: low' })); await settle()
@@ -603,10 +611,9 @@ describe('model picker', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
-  it('is reachable from the palette, and shows the choice in the info pane', async () => {
+  it('is reachable from the palette, and shows the choice on its button', async () => {
     setup(picking); await settle()
-    key('j')
-    expect(screen.getByLabelText('Info').textContent).toContain('ModelSwift 2Thinkingmedium')
+    expect(screen.getByRole('button', { name: /^Model:/ }).textContent).toContain('Swift 2medium')
     key('k'); fireEvent.click(screen.getByRole('option', { name: /^Choose model…/ })); await settle()
     expect(document.activeElement).toBe(search())
   })

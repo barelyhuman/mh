@@ -38,8 +38,7 @@ One family: **Lucide**, imported from [`react-icons/lu`](https://react-icons.git
 | Clear search | `LuX` |
 | Send | `LuArrowUp` |
 | Stop | `LuSquare` |
-| Delete a thread | `LuTrash2` |
-| Remove a workspace from the list | `LuX` |
+| Delete a thread, remove a workspace from the list | `LuTrash2` |
 | Waiting for approval | `LuCircleAlert` |
 | Running | `LuLoaderCircle` |
 | Failed | `LuCircleX` |
@@ -84,6 +83,8 @@ One text field, two shapes:
 
 ## Panes and title bar
 - The sidebar button sits beside the window's own buttons, open or closed. The info button is at the right end of the header, at the info pane's edge when that is open. The window's buttons, both pane buttons and the title share one centre line.
+- A workspace heading shows New thread (and, except on home, Remove) on hover or keyboard focus. New thread is always last.
+- The info pane is empty until extensions fill it. Don't repeat there what the composer already says.
 - Panes are resized by their edge: drag, arrow keys, Home and End; double-click to reset. They give way before the conversation drops under 360.
 
 ## Menus, dialogs and undo
