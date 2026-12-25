@@ -26,7 +26,7 @@ async function send(page: Page, text: string) {
   await expect(page.getByRole('button', { name: /^Send/ })).toBeEnabled()
   await page.getByLabel('Prompt').press('Enter')
 }
-const shot = (page: Page, name: string) => expect(page).toHaveScreenshot(`${name}.png`, { mask: [page.locator('.path'), page.locator('.hint')] })
+const shot = (page: Page, name: string) => expect(page).toHaveScreenshot(`${name}.png`, { mask: [page.locator('.hint')] })
 
 for (const scheme of ['light', 'dark'] as const) {
   test(`screens: ${scheme}`, async () => {
@@ -126,6 +126,44 @@ for (const scheme of ['light', 'dark'] as const) {
     expect(sidebar).toMatchSnapshot(`${scheme}-row-actions.png`, { maxDiffPixels: 40 })
   })
 }
+
+test('screen: a workspace heading starts a thread there', async () => {
+  const { page, project } = await start()
+  await ready(page)
+  await page.keyboard.press('Meta+b')
+  await page.keyboard.press('Meta+o')
+  await page.getByPlaceholder('Search or type a path…').fill(project)
+  await page.keyboard.press('Enter')
+  const chooser = page.getByRole('button', { name: 'Workspace', exact: true })
+  await expect(chooser).toHaveText('demo-project')
+  await send(page, 'fix the login bug')
+  await idle(page)
+
+  await page.getByRole('button', { name: 'New thread in home' }).click()
+  await expect(chooser).toHaveText('home')
+  await expect(page.getByLabel('Prompt')).toBeFocused()
+  // Once the agent is ready the prompt takes focus again, which must be over before focus moves.
+  await expect(page.getByRole('button', { name: /^Model:/ })).toContainText('Swift 2')
+
+  const add = page.getByRole('button', { name: 'New thread in demo-project' })
+  await expect(add).toHaveCSS('opacity', '0')
+  const heading = page.locator('.heading', { hasText: 'demo-project' })
+  await heading.hover()
+  await expect(add).toHaveCSS('opacity', '1')
+  // Neither button covers the name.
+  const title = (await heading.locator('h3').boundingBox())!
+  const padding = await heading.locator('h3').evaluate((h) => parseFloat(getComputedStyle(h).paddingRight))
+  const remove = (await page.getByRole('button', { name: 'Remove workspace demo-project' }).boundingBox())!
+  expect(title.x + title.width - padding).toBeLessThanOrEqual(remove.x)
+  // Pictured with keyboard focus: the real pointer can take a hover away mid-shot.
+  await add.focus()
+  await expect(add).toHaveCSS('opacity', '1')
+  const sidebar = await page.screenshot({ clip: { x: 0, y: 0, width: 220, height: 180 } })
+  expect(sidebar).toMatchSnapshot('workspace-actions.png', { maxDiffPixels: 40 })
+  await add.click()
+  await expect(chooser).toHaveText('demo-project')
+  await expect(page.getByText('What should we work on?')).toBeVisible()
+})
 
 test('screen: finished and refused tool calls', async () => {
   const { page } = await start()

@@ -2,7 +2,7 @@
 
 A tiny coding harness that grows by adding: Cursor's prompt, plan, run, review loop on any agent that speaks ACP, in one small macOS app.
 
-![A Plan Flow thread in dark mode: the reply renders markdown, the sidebar lists threads by workspace, and the info pane shows agent, model, thinking level and mode](tests/e2e/screenshots/dark-reply-with-panes-darwin.png)
+![A Plan Flow thread in dark mode: the reply renders markdown, the sidebar lists threads by workspace, and the info pane is open beside it](tests/e2e/screenshots/dark-reply-with-panes-darwin.png)
 
 ![The model picker in light mode: agent tabs, model search and thinking levels in one popover](tests/e2e/screenshots/light-picker-darwin.png)
 

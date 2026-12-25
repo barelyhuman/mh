@@ -282,7 +282,9 @@ export function App({ api }: { api: Api }) {
         <>
           <div className="pane" style={sidebarSize.style}>
             <Sidebar
-              app={app} now={now} onNew={() => void api.newThread()} onOpen={(id) => void api.openThread(id)}
+              app={app} now={now} onNew={() => void api.newThread()}
+              // Focus here too: nothing changes when this workspace already has an empty thread open.
+              onNewIn={(w) => { composer.current?.focus(); void api.newThread(undefined, w.path) }} onOpen={(id) => void api.openThread(id)}
               onRemoveThread={askRemoveThread} onRemoveWorkspace={askRemoveWorkspace}
               onThreadMenu={(thread) => void api.threadMenu(thread.id)} toggle={sidebarToggle}
             />
@@ -393,15 +395,8 @@ export function App({ api }: { api: Api }) {
           <Resizer pane="info" size={infoSize} />
           <div className="pane" style={infoSize.style}>
         <aside className="info" aria-label="Info">
+          {/* Empty until extensions put their sections here. */}
           <div className="drag" />
-          <h3>Info</h3>
-          <dl>
-            <dt>Folder</dt><dd className="path">{state.folder ?? 'None'}</dd>
-            <dt>Agent</dt><dd>{state.agent ?? 'Not running'}</dd>
-            {model && <><dt>Model</dt><dd>{modelName ?? model.current}</dd></>}
-            {thinking && <><dt>Thinking</dt><dd>{level ?? thinking.current}</dd></>}
-            {state.modes.length > 0 && <><dt>{kind}</dt><dd>{state.modes.find((m) => m.id === state.mode)?.name.replace(/^Thinking: /, '') ?? 'None'}</dd></>}
-          </dl>
         </aside>
           </div>
         </>
