@@ -7,7 +7,8 @@ export interface Api {
   openWorkspace(path: string): Promise<string | null>
   browse(): Promise<string | null>
   openThread(id: string): Promise<void>
-  newThread(agent?: AgentName): Promise<void>
+  /** In the current workspace unless another is named. */
+  newThread(agent?: AgentName, workspace?: string): Promise<void>
   removeThread(id: string): Promise<void>
   restoreThread(): Promise<void>
   /** Opens the right-click menu of a thread; what is chosen arrives as a command. */
@@ -15,6 +16,8 @@ export interface Api {
   /** Commands chosen from a native menu. */
   onCommand(listener: (id: string, byKey: boolean) => void): () => void
   removeWorkspace(path: string): Promise<void>
+  /** Stops the background daemon and every agent in it, then starts afresh. */
+  restartAgents(): Promise<void>
   prompt(text: string): Promise<void>
   stop(): Promise<void>
   answer(permissionId: string, optionId: string): Promise<void>

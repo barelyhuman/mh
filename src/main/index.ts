@@ -2,34 +2,44 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, scre
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { agentCommands } from './agent'
-import { Store } from './store'
+import { Client } from './client'
+import { daemonId, spawnDaemon } from './launch'
 import { enabled, menuTemplate } from './menu'
-import { Threads } from './threads'
+import { socketPath } from './protocol'
 import { background, saveBounds, savedBounds, textMenu } from './window'
-import { AGENTS, type AgentName, type AppState } from '../shared/thread'
+import { initialApp, type AppState } from '../shared/thread'
 
 if (process.env['PLANFLOW_USER_DATA']) app.setPath('userData', process.env['PLANFLOW_USER_DATA'])
 
 let window: BrowserWindow | null = null
-let pending: NodeJS.Timeout | null = null
-
-/** Streaming produces many small updates; send at most one per frame. */
-function publish(): void {
-  pending ??= setTimeout(() => {
-    pending = null
-    const state: AppState = threads.state()
-    if (window && !window.isDestroyed()) window.webContents.send('state', state)
-    for (const [id, on] of Object.entries(enabled(state))) {
-      const item = Menu.getApplicationMenu()?.getMenuItemById(id)
-      if (item) item.enabled = on
-    }
-  }, 16)
-}
 
 const root = process.env['PLANFLOW_HOME'] || join(homedir(), '.planflow')
-const store = new Store(root)
-const threads = new Threads(store, agentCommands(process.env, process.execPath), root, publish)
+
+function publish(state: AppState): void {
+  if (window && !window.isDestroyed()) window.webContents.send('state', state)
+  for (const [id, on] of Object.entries(enabled(state))) {
+    const item = Menu.getApplicationMenu()?.getMenuItemById(id)
+    if (item) item.enabled = on
+  }
+}
+
+// The agents live in a daemon of their own, which carries on when the app quits.
+const here = (path: string): string => fileURLToPath(new URL(path, import.meta.url))
+const script = here('./daemon.js')
+const id = daemonId(process.env, [here('.'), here('../../resources/pi')])
+const daemon = new Client({
+  socket: socketPath(root),
+  id,
+  spawn: () => spawnDaemon(process.execPath, script, root, id, process.env),
+  onState: publish,
+})
+const connected = daemon.start()
+// Not awaited by the window: a thread shows as starting until its agent is ready.
+let quitting = false
+connected.then(() => daemon.call('attach')).catch((error: unknown) => {
+  // Quitting cuts the call off, and a dialog then would stop the app from closing.
+  if (!quitting) dialog.showErrorBox('Plan Flow', String(error))
+})
 
 const boundsFile = join(root, 'window.json')
 
@@ -75,23 +85,27 @@ function createWindow(): void {
   else void window.loadFile(fileURLToPath(new URL('../renderer/index.html', import.meta.url)))
 }
 
-ipcMain.handle('state:get', (event) => {
+ipcMain.handle('state:get', async (event) => {
   // The page asks for state as it starts listening.
   const command = held
   held = null
   if (command) setImmediate(() => event.sender.send('command', command, false))
-  return threads.state()
+  await connected.catch(() => {})
+  return daemon.call('state').catch(() => initialApp)
 })
-ipcMain.handle('workspace:open', (_event, path: unknown) => threads.openWorkspace(String(path)))
+ipcMain.handle('workspace:open', (_event, path: unknown) => daemon.call('openWorkspace', path))
 ipcMain.handle('workspace:browse', async () => {
   const result = await dialog.showOpenDialog(window!, { properties: ['openDirectory', 'createDirectory'] })
-  return result.filePaths[0] ? threads.openWorkspace(result.filePaths[0]) : null
+  return result.filePaths[0] ? daemon.call('openWorkspace', result.filePaths[0]) : null
 })
-ipcMain.handle('workspace:remove', (_event, path: unknown) => threads.removeWorkspace(String(path)))
-ipcMain.handle('thread:open', (_event, id: unknown) => threads.openThread(String(id)))
-ipcMain.handle('thread:new', (_event, agent: unknown) => threads.newThread(Object.hasOwn(AGENTS, String(agent)) ? agent as AgentName : undefined))
-ipcMain.handle('thread:remove', (_event, id: unknown) => threads.removeThread(String(id)))
-ipcMain.handle('thread:restore', () => threads.restoreThread())
+/** Requests the daemon answers as they are. */
+const forwarded = {
+  'workspace:remove': 'removeWorkspace', 'thread:open': 'openThread', 'thread:new': 'newThread', 'thread:remove': 'removeThread',
+  'thread:restore': 'restoreThread', 'prompt:send': 'prompt', 'turn:stop': 'stop', 'permission:answer': 'answer', 'mode:set': 'setMode',
+  'option:set': 'setOption',
+}
+for (const [channel, method] of Object.entries(forwarded)) ipcMain.handle(channel, (_event, ...args: unknown[]) => daemon.call(method, ...args))
+ipcMain.handle('agents:restart', () => daemon.restart())
 ipcMain.handle('thread:menu', (event, id: unknown) => {
   Menu.buildFromTemplate([
     { id: 'row.open', label: 'Open Thread', click: () => send(`thread.open:${String(id)}`) },
@@ -99,23 +113,15 @@ ipcMain.handle('thread:menu', (event, id: unknown) => {
     { id: 'row.delete', label: 'Delete Thread…', click: () => send(`thread.delete:${String(id)}`) },
   ]).popup({ window: BrowserWindow.fromWebContents(event.sender) ?? undefined })
 })
-ipcMain.handle('prompt:send', (_event, text: unknown) => { if (typeof text === 'string') void threads.active?.prompt(text) })
-ipcMain.handle('turn:stop', () => threads.active?.stop())
-ipcMain.handle('permission:answer', (_event, id: unknown, option: unknown) => threads.active?.answer(String(id), String(option)))
-ipcMain.handle('mode:set', (_event, mode: unknown) => threads.active?.setMode(String(mode)))
-ipcMain.handle('option:set', (_event, kind: unknown, value: unknown) => (kind === 'model' || kind === 'thinking' ? threads.setOption(kind, String(value)) : null))
-
 void app.whenReady().then(() => {
   Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate(send, !app.isPackaged)))
   nativeTheme.on('updated', () => {
     if (window && !window.isDestroyed()) window.setBackgroundColor(background(nativeTheme.shouldUseDarkColors))
   })
   createWindow()
-  void threads.start()
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow() })
 })
 app.on('window-all-closed', () => { if (process.platform !== 'darwin' || process.env['PLANFLOW_USER_DATA']) app.quit() })
-app.on('will-quit', () => {
-  threads.dispose()
-  store.close()
-})
+// Only the connection: agents and running turns carry on.
+app.on('before-quit', () => { quitting = true })
+app.on('will-quit', () => daemon.close())

@@ -39,11 +39,13 @@ export function ModelPicker({ agent, state, recent, onAgent, onChoose, onClose, 
   const panel = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const active = useRef<HTMLLIElement>(null)
-  const rows = state.status === 'starting' ? [] : grouped(model?.choices ?? [], recent, query)
+  const starting = state.status === 'starting'
+  // While it starts there may be a list remembered from last time, which can already be used.
+  const rows = grouped(model?.choices ?? [], recent, query)
   // Until the user moves, the model in use is the active row.
   const current = query ? 0 : Math.max(rows.findIndex((r) => r.choice.value === model?.current), 0)
   const index = Math.min(moved ?? current, Math.max(rows.length - 1, 0))
-  const ready = state.status === 'ready'
+  const ready = state.status === 'ready' || (starting && model !== null)
   const untouched = state.items.length === 0
   useEffect(() => {
     input.current?.focus()
@@ -100,7 +102,7 @@ export function ModelPicker({ agent, state, recent, onAgent, onChoose, onClose, 
     }
   }
 
-  const empty = state.status === 'starting' ? `Starting ${AGENTS[agent]}…`
+  const empty = starting && !model ? `Starting ${AGENTS[agent]}…`
     : state.status === 'error' ? 'The agent is not running.'
     : !model ? `${AGENTS[agent]} offers no choice of model.`
     : rows.length === 0 ? `No models match “${query.trim()}”` : null
@@ -134,6 +136,7 @@ export function ModelPicker({ agent, state, recent, onAgent, onChoose, onClose, 
           {query && <button type="button" className="clear" aria-label="Clear search" tabIndex={-1} onClick={clear}><LuX aria-hidden /></button>}
         </div>
         {state.status === 'running' && <p className="wait">Wait for the turn to finish to switch.</p>}
+        {starting && model && <p className="wait">Starting {AGENTS[agent]}…</p>}
         <div className="panel" role="tabpanel" aria-labelledby={`agent-${agent}`}>
         <ul id="models" role="listbox" aria-label="Models">
           {!empty && rows.map(({ group, choice }, i) => (
@@ -153,13 +156,13 @@ export function ModelPicker({ agent, state, recent, onAgent, onChoose, onClose, 
           ))}
           {empty && (
             <li role="presentation" className="none">
-              {state.status === 'starting' && <LuLoaderCircle aria-hidden />}
+              {starting && <LuLoaderCircle aria-hidden />}
               {empty}
             </li>
           )}
         </ul>
         </div>
-        {thinking && state.status !== 'starting' && (
+        {thinking && (
           <div className="thinking" role="radiogroup" aria-label="Thinking">
             <span aria-hidden>Thinking</span>
             {thinking.choices.map((c) => (

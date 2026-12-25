@@ -41,7 +41,7 @@ function setup(state: ThreadState, more?: Partial<AppState>) {
     removeThread: vi.fn(async () => {}), removeWorkspace: vi.fn(async () => {}),
     restoreThread: vi.fn(async () => {}), threadMenu: vi.fn(async () => {}),
     onCommand: (listener) => { choose = listener; return () => {} },
-    prompt: vi.fn(async () => {}), stop: vi.fn(async () => {}), answer: vi.fn(async () => {}), setMode: vi.fn(async () => {}), setOption: vi.fn(async (_kind, value) => (value === 'acme/broken' ? 'Could not switch: no key' : null)),
+    restartAgents: vi.fn(async () => {}), prompt: vi.fn(async () => {}), stop: vi.fn(async () => {}), answer: vi.fn(async () => {}), setMode: vi.fn(async () => {}), setOption: vi.fn(async (_kind, value) => (value === 'acme/broken' ? 'Could not switch: no key' : null)),
   }
   render(<App api={api} />)
   return { api, push: (s: ThreadState, extra?: Partial<AppState>) => act(() => push(wrap(s, extra ?? more))), menu: (id: string, byKey = false) => act(() => choose(id, byKey)) }

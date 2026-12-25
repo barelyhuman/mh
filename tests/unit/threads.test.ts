@@ -4,17 +4,17 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { agentCommands, type AgentCommand, type AgentCommands } from '../../src/main/agent'
 import { Store } from '../../src/main/store'
-import { Threads } from '../../src/main/threads'
+import { Threads, type ThreadOptions } from '../../src/main/threads'
 import { FAKE, folder } from './support'
 
 const made: { threads: Threads; store: Store }[] = []
 afterEach(() => made.splice(0).forEach(({ threads, store }) => { threads.dispose(); store.close() }))
 
-async function app(root = folder(), commands?: AgentCommands) {
+async function app(root = folder(), commands?: AgentCommands, options?: ThreadOptions) {
   const store = new Store(root)
   const command = commands ?? agentCommands({ ...process.env, PLANFLOW_AGENT: JSON.stringify(['node', FAKE]) }, process.execPath)
   const changes = vi.fn()
-  const threads = new Threads(store, command, root, changes)
+  const threads = new Threads(store, command, root, changes, options)
   made.push({ threads, store })
   await threads.start()
   return { root, store, threads, changes }
@@ -39,6 +39,21 @@ describe('threads', () => {
     expect(a.threads.state().activeId).toBe(id)
   })
 
+  it('starts a thread in the workspace named, and nowhere unlisted', async () => {
+    const a = await app()
+    const dir = project()
+    await a.threads.openWorkspace(dir)
+    await send(a, 'in the project')
+    await a.threads.newThread(undefined, a.threads.home)
+    expect(a.threads.state().thread).toMatchObject({ folder: a.threads.home, items: [] })
+    const untouched = a.threads.state().activeId
+    // An empty thread moves over, so what is typed for it stays.
+    await a.threads.newThread(undefined, dir)
+    expect(a.threads.state()).toMatchObject({ activeId: untouched, thread: { folder: dir, items: [] } })
+    await a.threads.newThread(undefined, '/')
+    expect(a.threads.state().thread.folder).toBe(dir)
+  })
+
   it('lists a thread once it has a prompt, and keeps each workspace’s own', async () => {
     const a = await app()
     await send(a, 'at home')
@@ -50,7 +65,7 @@ describe('threads', () => {
       .toEqual([['home', ['at home']], ['proj', ['in the project']]])
   })
 
-  it('switching back shows the latest thread, and resumes its context', async () => {
+  it('switching back shows the latest thread, with its agent still warm', async () => {
     const a = await app()
     await send(a, 'which session')
     const before = (reply(a) as { text: string }).text.split(' ')[1]
@@ -58,7 +73,7 @@ describe('threads', () => {
     await a.threads.openWorkspace(a.threads.home)
     expect(a.threads.state().thread.items[0]).toMatchObject({ text: 'which session' })
     await send(a, 'which session again')
-    expect(reply(a)).toMatchObject({ text: `resumed ${before}` })
+    expect(reply(a)).toMatchObject({ text: `new ${before}` })
   })
 
   it('survives a restart', async () => {
@@ -71,7 +86,7 @@ describe('threads', () => {
     expect(reply(b)).toMatchObject({ text: 'You said: remember me' })
   })
 
-  it('lets a running turn carry on in the background, then lets the agent go', async () => {
+  it('lets a running turn carry on in the background', async () => {
     const a = await app()
     const turn = send(a, 'write something')
     await vi.waitFor(() => expect(a.threads.state().thread.permissions).toHaveLength(1))
@@ -101,13 +116,36 @@ describe('threads', () => {
     expect(a.store.load(find(a, 'slow one').id)!.items.at(-1)).toMatchObject({ text: 'Stopped.' })
   })
 
-  it('stops an idle agent when you switch away', async () => {
+  it('keeps a used agent warm when you switch away, back in the asking mode', async () => {
     const a = await app()
-    await send(a, 'idle')
+    await send(a, 'which session')
     const session = a.threads.active!
+    const id = a.threads.state().activeId!
     const dispose = vi.spyOn(session, 'dispose')
+    await session.setMode('plan')
     await a.threads.newThread()
-    expect(dispose).toHaveBeenCalled()
+    await a.threads.openThread(id)
+    expect(dispose).not.toHaveBeenCalled()
+    expect(a.threads.active).toBe(session)
+    await vi.waitFor(() => expect(session.state.mode).toBe('default'))
+  })
+
+  it('shows what waits for you to a window that has just appeared, else a fresh thread', async () => {
+    const a = await app()
+    await send(a, 'done already')
+    const used = a.threads.state().activeId
+    await a.threads.attach()
+    expect(a.threads.state()).not.toMatchObject({ activeId: used })
+    expect(a.threads.state().thread.items).toEqual([])
+    expect(a.threads.busy).toBe(false)
+
+    void send(a, 'write something')
+    await vi.waitFor(() => expect(a.threads.state().thread.permissions).toHaveLength(1))
+    const waiting = a.threads.state().activeId
+    await a.threads.newThread()
+    expect(a.threads.busy).toBe(true)
+    await a.threads.attach()
+    expect(a.threads.state().activeId).toBe(waiting)
   })
 
   it('saves a turn cut off by quitting', async () => {
@@ -319,5 +357,153 @@ describe('undoing a delete', () => {
     expect(state.thread.items.map((i) => i.kind)).toContain('agent')
     await a.threads.restoreThread()
     expect(a.threads.state().activeId).toBe(id)
+  })
+})
+
+describe('the model list while an agent starts', () => {
+  const env = (extra: Record<string, string>) => agentCommands({ ...process.env, ...extra, PLANFLOW_AGENT: JSON.stringify(['node', FAKE]) }, process.execPath)
+  /** A first run that fills the cache, then a slow one that reads it. */
+  async function cached(extra: Record<string, string> = {}) {
+    const root = folder()
+    const first = await app(root)
+    await send(first, 'saved thread')
+    first.threads.dispose(); first.store.close(); made.pop()
+    const store = new Store(root)
+    const threads = new Threads(store, env({ FAKE_SLOW: '300', ...extra }), root, () => {})
+    made.push({ threads, store })
+    const started = threads.start()
+    return { root, store, threads, started }
+  }
+  const settings = (a: { threads: Threads }) => a.threads.state().thread.settings
+
+  it('is the one offered last time', async () => {
+    const a = await cached()
+    expect(a.threads.state().thread.status).toBe('starting')
+    expect(settings(a).model!.choices.length).toBeGreaterThan(30)
+    expect(settings(a).model!.current).toBe('acme/swift')
+    await a.started
+    expect(a.threads.state().thread.status).toBe('ready')
+  })
+
+  it('takes a pick made before the agent is ready, and hides levels it does not know', async () => {
+    const a = await cached()
+    const picked = a.threads.setOption('model', 'acme/deep')
+    expect(settings(a).model!.current).toBe('acme/deep')
+    expect(settings(a).thinking).toBeNull()
+    expect(await picked).toBeNull()
+    expect(a.threads.state().thread).toMatchObject({ status: 'ready' })
+    expect(settings(a).model!.current).toBe('acme/deep')
+    await a.threads.active!.prompt('which model')
+    expect(a.threads.state().thread.items.at(-1)).toMatchObject({ text: 'acme/deep high' })
+    expect(a.store.lastChoice('pi').model).toBe('acme/deep')
+  })
+
+  it('takes a level picked before the agent is ready', async () => {
+    const a = await cached()
+    expect(await a.threads.setOption('thinking', 'low')).toBeNull()
+    expect(settings(a).thinking!.current).toBe('low')
+  })
+
+  it('says when the picked model has gone, or will not switch', async () => {
+    const gone = await cached({ FAKE_WITHOUT: 'acme/deep' })
+    expect(await gone.threads.setOption('model', 'acme/deep')).toBe('That choice is no longer offered.')
+    const broken = await cached()
+    expect(await broken.threads.setOption('model', 'cloud/broken')).toBe('Could not switch: No API key for cloud')
+    expect(await broken.threads.setOption('model', 'nothing')).toBe('That choice is no longer offered.')
+  })
+
+  it('leaves a thread deleted while its pick was waiting deleted', async () => {
+    const a = await cached()
+    await a.started
+    const id = a.store.list()[0]!.threads[0]!.id
+    void a.threads.openThread(id)
+    const picked = a.threads.setOption('model', 'acme/deep')
+    await a.threads.removeThread(id)
+    await picked
+    expect(a.store.load(id)).toBeNull()
+    await a.threads.restoreThread()
+    expect(a.store.load(id)).not.toBeNull()
+  })
+
+  it('never saves a remembered model over a thread’s own', async () => {
+    const a = await cached({ FAKE_BOOT_FAIL: '1' })
+    await a.started
+    const id = a.store.list()[0]!.threads[0]!.id
+    const before = a.store.load(id)!.chosen
+    a.store.remember('pi', 'model', 'acme/deep')
+    a.store.rememberOffered('pi', { model: { id: 'model', current: 'zoo/animal-1', choices: [] }, thinking: null })
+    await a.threads.openThread(id)
+    expect(a.threads.state().thread.status).toBe('error')
+    expect(a.store.load(id)!.chosen).toEqual(before)
+  })
+})
+
+describe('spare agents', () => {
+  const pid = (s: { sessionId: string }) => s.sessionId
+  const spares = (a: App) => (a.threads as unknown as { spares: Map<string, { session: { sessionId: string; state: { status: string } } }> }).spares
+  const readySpare = (a: App, agent = 'pi') => vi.waitFor(() => {
+    const spare = spares(a).get(agent)!
+    expect(spare.session.state.status).toBe('ready')
+    return spare.session
+  })
+
+  it('hands one to the next new thread, with the model last picked, and opens another', async () => {
+    const a = await app(folder(), undefined, { spares: true })
+    await send(a, 'first')
+    const spare = await readySpare(a)
+    await a.threads.setOption('model', 'acme/deep')
+    await a.threads.newThread()
+    expect(a.threads.active).toBe(spare)
+    await vi.waitFor(() => expect(a.threads.state().thread.settings.model!.current).toBe('acme/deep'))
+    await send(a, 'which model')
+    expect(reply(a)).toMatchObject({ text: 'acme/deep high' })
+    expect(pid(await readySpare(a))).not.toBe(pid(spare))
+  })
+
+  it('keeps an unused agent for later, so switching back and forth starts nothing', async () => {
+    const a = await app(folder(), undefined, { spares: true })
+    const pi = a.threads.active!
+    await vi.waitFor(() => expect(pi.state.status).toBe('ready'))
+    await a.threads.newThread('claude')
+    const claude = a.threads.active!
+    await vi.waitFor(() => expect(claude.state.status).toBe('ready'))
+    await a.threads.newThread('pi')
+    expect(a.threads.state().thread.status).toBe('ready')
+    void a.threads.newThread('claude')
+    expect(a.threads.state()).toMatchObject({ agent: 'claude', thread: { status: 'ready' } })
+  })
+
+  it('follows the folder, and drops a spare that fails', async () => {
+    const a = await app(folder(), undefined, { spares: true })
+    await readySpare(a)
+    const dir = project()
+    await a.threads.openWorkspace(dir)
+    const spare = await readySpare(a)
+    expect((spare as unknown as { state: { folder: string } }).state.folder).toBe(dir)
+    await send(a, 'there')
+    await a.threads.removeWorkspace(dir)
+    expect(a.threads.state().thread.folder).toBe(a.threads.home)
+
+    const failing = await app(folder(), env({ FAKE_BOOT_FAIL: '1' }), { spares: true })
+    await vi.waitFor(() => expect(spares(failing).size).toBe(0))
+  })
+  const env = (extra: Record<string, string>) => agentCommands({ ...process.env, ...extra, PLANFLOW_AGENT: JSON.stringify(['node', FAKE]) }, process.execPath)
+
+  it('leaves old spares alone while nobody is there, and replaces them for a window that appears', async () => {
+    let watched = false
+    const a = await app(folder(), undefined, { spares: true, spareAge: 200, watched: () => watched })
+    const spare = pid(await readySpare(a))
+    const untouched = a.threads.active!
+    await new Promise((done) => setTimeout(done, 500))
+    expect(spares(a).get('pi')!.session.sessionId).toBe(spare)
+    watched = true
+    await a.threads.attach()
+    expect(a.threads.active).not.toBe(untouched)
+  })
+
+  it('restarts a spare that has grown old', async () => {
+    const a = await app(folder(), undefined, { spares: true, spareAge: 200 })
+    const first = pid(await readySpare(a))
+    await vi.waitFor(() => expect(spares(a).get('pi')!.session.sessionId).not.toBe(first), { timeout: 3000 })
   })
 })

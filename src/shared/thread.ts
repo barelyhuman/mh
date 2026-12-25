@@ -49,7 +49,7 @@ export const initialState: ThreadState = {
 }
 
 export type Event =
-  | { type: 'open'; folder: string; items?: Item[] }
+  | { type: 'open'; folder: string; items?: Item[]; settings?: Settings }
   | { type: 'notice'; id: string; text: string }
   | { type: 'ready'; agent: string; modes: Mode[]; mode: string | null; settings?: Settings }
   | { type: 'settings'; settings: Settings }
@@ -65,7 +65,7 @@ export type Event =
 export function reduce(state: ThreadState, event: Event): ThreadState {
   switch (event.type) {
     case 'open':
-      return { ...initialState, folder: event.folder, status: 'starting', items: event.items ?? [] }
+      return { ...initialState, folder: event.folder, status: 'starting', items: event.items ?? [], settings: event.settings ?? initialState.settings }
     case 'notice':
       return { ...state, items: [...state.items, { kind: 'notice', id: event.id, text: event.text }] }
     case 'ready':

@@ -13,7 +13,7 @@ const api: Api = {
   browse: () => ipcRenderer.invoke('workspace:browse'),
   removeWorkspace: (path) => ipcRenderer.invoke('workspace:remove', path),
   openThread: (id) => ipcRenderer.invoke('thread:open', id),
-  newThread: (agent) => ipcRenderer.invoke('thread:new', agent),
+  newThread: (agent, workspace) => ipcRenderer.invoke('thread:new', agent, workspace),
   removeThread: (id) => ipcRenderer.invoke('thread:remove', id),
   restoreThread: () => ipcRenderer.invoke('thread:restore'),
   threadMenu: (id) => ipcRenderer.invoke('thread:menu', id),
@@ -22,6 +22,7 @@ const api: Api = {
     ipcRenderer.on('command', handle)
     return () => ipcRenderer.removeListener('command', handle)
   },
+  restartAgents: () => ipcRenderer.invoke('agents:restart'),
   prompt: (text) => ipcRenderer.invoke('prompt:send', text),
   stop: () => ipcRenderer.invoke('turn:stop'),
   answer: (id, option) => ipcRenderer.invoke('permission:answer', id, option),

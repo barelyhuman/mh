@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import Markdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
 import { LuCircleAlert } from 'react-icons/lu'
 import type { Permission } from '../shared/thread'
+import Markdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
 import { label } from './commands'
 
 /**

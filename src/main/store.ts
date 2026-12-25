@@ -1,7 +1,7 @@
 import { mkdirSync, renameSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync, type SQLOutputValue } from 'node:sqlite'
-import type { AgentName, Chosen, Item, OptionKind } from '../shared/thread'
+import type { AgentName, Chosen, Item, OptionKind, Settings } from '../shared/thread'
 
 export interface StoredThread { id: string; workspace: string; agent: AgentName; title: string; sessionId: string; items: Item[]; chosen?: Chosen }
 export interface StoredWorkspace { path: string; threads: { id: string; title: string; agent: AgentName; used: number; updated?: number }[] }
@@ -147,7 +147,21 @@ export class Store {
     const [key, stored] = kind === 'thinking'
       ? [`thinking:${agent}`, value]
       : [`recent:${agent}`, JSON.stringify([value, ...this.recent(agent).filter((v) => v !== value)].slice(0, 3))]
-    this.db.prepare('INSERT INTO preferences (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, stored)
+    this.prefer(key, stored)
+  }
+
+  private prefer(key: string, value: string): void {
+    this.db.prepare('INSERT INTO preferences (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, value)
+  }
+
+  /** The models and levels an agent last offered, to show while the next one starts. */
+  offered(agent: AgentName): Settings | undefined {
+    const stored = this.preference(`options:${agent}`)
+    return stored ? JSON.parse(stored) as Settings : undefined
+  }
+
+  rememberOffered(agent: AgentName, settings: Settings): void {
+    this.prefer(`options:${agent}`, JSON.stringify(settings))
   }
 
   /** Returns what was removed, so that it can be put back exactly. */

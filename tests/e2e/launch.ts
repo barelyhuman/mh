@@ -1,7 +1,9 @@
 import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs'
+import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { _electron, type ElectronApplication, type Page } from '@playwright/test'
+import { lines, socketPath, type Hello } from '../../src/main/protocol'
 
 export interface Running {
   app: ElectronApplication
@@ -15,12 +17,38 @@ export interface Running {
   errors: string[]
 }
 
+const homes = new Set<string>()
+
+/** Ends the daemon of one data folder, which outlives its app. Resolves with its pid, if there was one. */
+export function stopDaemon(root: string): Promise<number | null> {
+  return new Promise((done) => {
+    let pid: number | null = null
+    const socket = connect(socketPath(join(root, 'home')))
+    socket.setEncoding('utf8')
+    socket.on('error', () => {})
+    socket.on('close', () => done(pid))
+    socket.on('data', lines((message) => {
+      const { hello } = message as { hello?: Hello }
+      if (!hello) return
+      pid = hello.pid
+      socket.write('{"id":1,"method":"shutdown"}\n')
+    }))
+  })
+}
+
+/** Every daemon a test started. */
+export const stopDaemons = async (): Promise<void> => {
+  for (const root of homes) await stopDaemon(root)
+  homes.clear()
+}
+
 /** Never touches the real ~/.planflow. Pass `root` to restart on the same data. */
 export async function launch(options: { root?: string; scheme?: 'light' | 'dark'; env?: Record<string, string> } = {}): Promise<Running> {
   const root = options.root ?? mkdtempSync(join(tmpdir(), 'planflow-e2e-'))
   const project = join(root, 'demo-project')
   mkdirSync(project, { recursive: true })
   const pidFile = join(root, 'agent.pid')
+  homes.add(root)
   const app = await _electron.launch({
     args: [resolve('out/main/index.js')],
     env: {

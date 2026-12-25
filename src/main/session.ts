@@ -6,7 +6,7 @@ import {
   client, methods, ndJsonStream, PROTOCOL_VERSION,
   type ClientConnection, type NewSessionResponse, type RequestPermissionRequest, type RequestPermissionResponse, type SessionConfigOption, type SessionUpdate,
 } from '@agentclientprotocol/sdk'
-import { initialState, modeKind, reduce, type Chosen, type Event, type Item, type OptionKind, type SignIn, type ThreadState } from '../shared/thread'
+import { initialState, modeKind, reduce, type Chosen, type Event, type Item, type OptionKind, type Settings, type SignIn, type ThreadState } from '../shared/thread'
 import type { AgentCommand } from './agent'
 import { settings } from './options'
 import { detail, merge, type Call } from './tools'
@@ -37,8 +37,15 @@ export class Session {
   private calls = new Map<string, Call>()
   /** A model or level change still on its way to the agent. */
   private switching: Promise<unknown> | null = null
+  /** The model and level to have once ready. A pick made while starting is added here. */
+  private wanted: Chosen = {}
+  private refused: Chosen = {}
+  private opening: Promise<void> = Promise.resolve()
+  private known: Settings | undefined
+  /** Whether the settings in the state are the agent's own, not remembered ones. */
+  reported = false
 
-  constructor(private command: AgentCommand, private onChange: (state: ThreadState) => void) {}
+  constructor(private command: AgentCommand, public onChange: (state: ThreadState) => void) {}
 
   private emit(event: Event): void {
     this.state = reduce(this.state, event)
@@ -50,11 +57,20 @@ export class Session {
     return randomUUID()
   }
 
-  /** `wanted` is applied before the thread is ready, where the agent still offers it. */
-  async open(folder: string, saved?: Saved, wanted: Chosen = {}): Promise<void> {
+  /** `wanted` is applied before the thread is ready, where the agent still offers it. `known` is shown until then. */
+  open(folder: string, saved?: Saved, wanted: Chosen = {}, known?: Settings): Promise<void> {
     this.dispose()
     this.sessionId = saved?.sessionId ?? ''
-    this.emit({ type: 'open', folder, items: saved?.items })
+    this.wanted = { ...wanted }
+    this.refused = {}
+    this.known = known
+    this.reported = false
+    this.opening = this.connect(folder, saved)
+    return this.opening
+  }
+
+  private async connect(folder: string, saved?: Saved): Promise<void> {
+    this.emit({ type: 'open', folder, items: saved?.items, settings: preview(this.known, this.wanted) })
     if (!existsSync(folder)) return this.emit({ type: 'fail', error: `This folder no longer exists: ${folder}` })
     const child = spawn(this.command.command, this.command.args, { cwd: folder, env: this.command.env, stdio: 'pipe' })
     const live: Live = { child, connection: null as unknown as ClientConnection, sessionId: '', stderr: '', prompted: false, banner: null }
@@ -106,20 +122,31 @@ export class Session {
         mode = 'default'
       }
       let offered = settings(created.configOptions)
-      // The model first: which thinking levels exist depends on it.
-      for (const kind of ['model', 'thinking'] as const) {
-        const option = offered[kind]
-        const value = wanted[kind]
-        if (!option || !value || value === option.current || !option.choices.some((c) => c.value === value)) continue
+      // The model first: which thinking levels exist depends on it. A pick can arrive while this runs.
+      const tried: Chosen = {}
+      for (;;) {
+        const kind = (['model', 'thinking'] as const).find((k) => {
+          const value = this.wanted[k]
+          const option = offered[k]
+          return value && option && tried[k] !== value && value !== option.current && option.choices.some((c) => c.value === value)
+        })
+        if (!kind) break
+        const value = this.wanted[kind]!
+        tried[kind] = value
         try {
-          offered = await this.configure(live, option.id, value)
-        } catch {
+          offered = await this.configure(live, offered[kind]!.id, value)
+          // A new model brings its own levels.
+          if (kind === 'model') delete tried.thinking
+        } catch (error) {
           // Stays on the agent's own choice, which the picker shows.
+          this.refused[kind] = `Could not switch: ${brief(reason(error))}`
         }
+        if (this.live !== live) return
       }
       if (this.live !== live) return
       // Where thinking is an option, the same levels offered as "modes" would be a second control for it.
       const thinkingTwice = offered.thinking !== null && modeKind(modes) === 'Thinking'
+      this.reported = true
       this.emit({
         type: 'ready', agent: this.command.name ?? init.agentInfo?.title ?? init.agentInfo?.name ?? 'Agent',
         modes: thinkingTwice ? [] : modes, mode: thinkingTwice ? null : mode, settings: offered,
@@ -184,6 +211,7 @@ export class Session {
   /** Returns why it could not switch, or null. */
   async setOption(kind: OptionKind, value: string): Promise<string | null> {
     const live = this.live
+    if (live && this.state.status === 'starting') return this.pick(live, kind, value)
     if (!live || this.state.status !== 'ready') return 'Wait for the agent to be ready.'
     const option = this.state.settings[kind]
     if (!option?.choices.some((c) => c.value === value)) return 'That choice is no longer offered.'
@@ -197,6 +225,19 @@ export class Session {
     } catch (error) {
       return `Could not switch: ${brief(reason(error))}`
     }
+  }
+
+  /** A choice from the remembered list, made before the agent has answered. */
+  private async pick(live: Live, kind: OptionKind, value: string): Promise<string | null> {
+    if (!this.state.settings[kind]?.choices.some((c) => c.value === value)) return 'That choice is no longer offered.'
+    this.wanted[kind] = value
+    delete this.refused[kind]
+    this.emit({ type: 'settings', settings: preview(this.known, this.wanted)! })
+    await this.opening
+    // Gone, failed to start, or overtaken by a later pick: nothing to report about this one.
+    if (this.live !== live || this.wanted[kind] !== value) return null
+    if (this.state.settings[kind]?.current === value) return null
+    return this.refused[kind] ?? 'That choice is no longer offered.'
   }
 
   private async configure(live: Live, configId: string, value: string) {
@@ -304,6 +345,18 @@ export class Session {
     } else if (update.sessionUpdate === 'config_option_update') {
       this.emit({ type: 'settings', settings: settings(update.configOptions) })
     }
+  }
+}
+
+/** What was offered last time, showing what is about to be chosen. */
+function preview(known: Settings | undefined, wanted: Chosen): Settings | undefined {
+  if (!known) return undefined
+  const { model, thinking } = known
+  const current = wanted.model ?? model?.current
+  return {
+    model: model && { ...model, current: current! },
+    // Which levels exist depends on the model, and only the cached model's are known.
+    thinking: thinking && current === model?.current ? { ...thinking, current: wanted.thinking ?? thinking.current } : null,
   }
 }
 
