@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
 import type { ContextMenuParams, MenuItemConstructorOptions, Rectangle } from 'electron'
 
@@ -24,6 +25,18 @@ export function saveBounds(file: string, bounds: Rectangle): void {
   } catch {
     // Not worth failing a quit over.
   }
+}
+
+/** The keys held down now. Electron has no way to ask; macOS does. */
+const modifierFlags = (): Promise<string> => new Promise((done) => {
+  execFile('osascript', ['-l', 'JavaScript', '-e', 'ObjC.import("AppKit"); $.NSEvent.modifierFlags'], { timeout: 2000 }, (error, out) => done(error ? '' : out))
+})
+const SHIFT = 1 << 17
+
+/** No extensions: asked for on the command line, or by holding ⇧ while starting. */
+export async function safeMode(argv: string[], platform: NodeJS.Platform, flags = modifierFlags): Promise<boolean> {
+  if (argv.includes('--safe-mode')) return true
+  return platform === 'darwin' && (Number(await flags()) & SHIFT) !== 0
 }
 
 export const background = (dark: boolean): string => (dark ? '#181818' : '#f9f8f8')

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { LuArrowRight, LuArrowUp, LuChevronDown, LuCircleAlert, LuFolder, LuFolderOpen, LuHouse, LuPanelLeft, LuPanelRight, LuSquare } from 'react-icons/lu'
+import { LuArrowRight, LuArrowUp, LuChevronDown, LuCircleAlert, LuCircleX, LuFolder, LuFolderOpen, LuHouse, LuPanelLeft, LuPanelRight, LuSquare, LuX } from 'react-icons/lu'
 import type { Api } from '../shared/api'
 import { AGENTS, DEFAULT_AGENT, initialApp, modeKind, threadTitle, type AgentName, type AppState, type OptionKind, type ThreadInfo, type WorkspaceInfo } from '../shared/thread'
 import { find, label, type Command } from './commands'
 import { Confirm, type Question } from './Confirm'
+import { useExtensions, type Load } from './extensions'
 import { ModelPicker } from './ModelPicker'
 import { Palette } from './Palette'
 import { onlyOnce, PermissionCard } from './Permission'
@@ -35,7 +36,10 @@ function PopUp({ label: name, value, options, onChange }: {
   )
 }
 
-export function App({ api }: { api: Api }) {
+/** The app's own keys, which no extension gets, usable at the moment or not. */
+const RESERVED = ['mod+k', 'mod+o', 'mod+shift+m', 'mod+n', 'mod+b', 'mod+j', 'mod+l', 'mod+enter', 'escape']
+
+export function App({ api, load }: { api: Api; load?: Load }) {
   const [app, setApp] = useState<AppState>(initialApp)
   const [sidebar, toggleSidebar] = useSaved('sidebar')
   const [info, toggleInfo] = useSaved('info')
@@ -50,7 +54,10 @@ export function App({ api }: { api: Api }) {
   const [offer, setOffer] = useState<{ id: string; over: string | null } | null>(null)
   const toggle = useRef<HTMLButtonElement>(null)
   const refocus = useRef(false)
-  const [overlay, setOverlay] = useState<'palette' | 'workspaces' | 'models' | null>(null)
+  const [overlay, setOverlay] = useState<'palette' | 'workspaces' | 'models' | 'actions' | null>(null)
+  const extensions = useExtensions(api, RESERVED, load)
+  // The row whose actions are open.
+  const [target, setTarget] = useState<ThreadInfo | null>(null)
   const [question, setQuestion] = useState<Question | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   // One draft per thread, so switching never sends text to the wrong one.
@@ -186,6 +193,14 @@ export function App({ api }: { api: Api }) {
     setQuestion({ title: 'Restart background agents?', detail: 'A turn is running. It will be stopped.', action: 'Restart', run: restart })
   }, [api, working])
 
+  const snapshot = useRef(app)
+  snapshot.current = app
+  /** The thread on screen, for a command to read. A copy: what it does with it stays its own. */
+  const onScreen = useCallback(() => {
+    const { activeId, thread } = snapshot.current
+    return { thread: activeId ? { id: activeId, title: threadTitle(thread), folder: thread.folder, items: structuredClone(thread.items) } : null }
+  }, [])
+
   const commands = useMemo<Command[]>(() => [
     { id: 'palette', title: 'Show commands', key: 'mod+k', run: () => setOverlay((o) => (o === 'palette' ? null : 'palette')) },
     { id: 'workspaces', title: 'Switch workspace…', key: 'mod+o', run: () => setOverlay((o) => (o === 'workspaces' ? null : 'workspaces')) },
@@ -219,7 +234,13 @@ export function App({ api }: { api: Api }) {
       id: `mode.${mode.id}`, title: kind === 'Mode' ? `Mode: ${mode.name}` : mode.name, run: () => void api.setMode(mode.id),
     })),
     ...(thinking?.choices ?? []).map((c) => ({ id: `thinking.${c.value}`, title: `Thinking: ${c.name}`, run: () => choose('thinking', c.value) })),
-  ], [api, running, saved, workspace, state.modes, thinking, choose, permission, once, askRemoveThread, askRemoveWorkspace, toggleSidebar, toggleInfo, app.deleted, restartAgents])
+    ...extensions.commands.map(({ extension, action, key, run }) => ({
+      id: `ext.${extension}.${action.id}`, title: action.title, key, run: () => run(onScreen()),
+    })),
+    ...extensions.list.map(({ name, disabled }) => ({
+      id: `extension.toggle.${name}`, title: `${disabled ? 'Enable' : 'Disable'} extension: ${name}`, run: () => extensions.setDisabled(name, !disabled),
+    })),
+  ], [extensions.commands, extensions.list, onScreen, api, running, saved, workspace, state.modes, thinking, choose, permission, once, askRemoveThread, askRemoveWorkspace, toggleSidebar, toggleInfo, app.deleted, restartAgents])
 
   // An open overlay owns the keyboard and the menus, apart from what toggles it.
   const blocked = useCallback((id: string) => question !== null || (overlay !== null && id !== overlay), [overlay, question])
@@ -300,6 +321,8 @@ export function App({ api }: { api: Api }) {
               onNewIn={(w) => { composer.current?.focus(); void api.newThread(undefined, w.path) }} onOpen={(id) => void api.openThread(id)}
               onRemoveThread={askRemoveThread} onRemoveWorkspace={askRemoveWorkspace}
               onThreadMenu={(thread) => void api.threadMenu(thread.id)} toggle={sidebarToggle}
+              actions={extensions.rows}
+              onActions={(thread) => { setTarget(thread); setOverlay('actions') }}
             />
           </div>
           <Resizer pane="sidebar" size={sidebarSize} />
@@ -346,6 +369,17 @@ export function App({ api }: { api: Api }) {
           </div>
         )}
         <form className="composer column" onSubmit={(e) => { e.preventDefault(); send() }}>
+          {extensions.safe && <p className="ext-notice" role="status">Safe mode: extensions are not loaded.</p>}
+          {extensions.problems.map((problem) => (
+            <div className="ext-notice" role="alert" key={problem.id}>
+              <LuCircleX className="minus" aria-hidden />
+              <p><strong>{problem.extension}</strong> {problem.text}</p>
+              {extensions.list.some((e) => e.name === problem.extension && !e.disabled) && (
+                <button type="button" onClick={() => extensions.setDisabled(problem.extension, true)}>Disable</button>
+              )}
+              <button type="button" className="icon" aria-label={`Dismiss ${problem.extension} notice`} onClick={() => extensions.dismiss(problem.id)}><LuX aria-hidden /></button>
+            </div>
+          ))}
           {problem && <p className="problem" role="alert">{problem}</p>}
           <div className={pill ? 'box pill' : 'box'}>
             <textarea
@@ -416,6 +450,12 @@ export function App({ api }: { api: Api }) {
       )}
       <p className="sr" aria-live="polite">{news}</p>
       {overlay === 'palette' && <Palette commands={commands.filter((c) => c.id !== 'palette')} onClose={() => setOverlay(null)} />}
+      {overlay === 'actions' && target && (
+        <Palette
+          label="Thread actions" placeholder={`Actions for “${target.title}”`} onClose={() => setOverlay(null)}
+          commands={extensions.rows.map(({ extension, action, key, run }) => ({ id: `${extension}.${action.id}`, title: action.title, key, run: () => run(target) }))}
+        />
+      )}
       {question && <Confirm question={question} onClose={() => setQuestion(null)} />}
     </div>
   )

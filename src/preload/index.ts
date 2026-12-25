@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import type { Api } from '../shared/api'
+import type { ExtensionsState } from '../shared/extension'
 import type { AppState } from '../shared/thread'
 
 const api: Api = {
@@ -23,6 +24,14 @@ const api: Api = {
     return () => ipcRenderer.removeListener('command', handle)
   },
   restartAgents: () => ipcRenderer.invoke('agents:restart'),
+  getExtensions: () => ipcRenderer.invoke('extensions:get'),
+  onExtensions: (listener) => {
+    const handle = (_event: IpcRendererEvent, state: ExtensionsState): void => listener(state)
+    ipcRenderer.on('extensions', handle)
+    return () => ipcRenderer.removeListener('extensions', handle)
+  },
+  callExtension: (name, version, handler, args) => ipcRenderer.invoke('extensions:call', name, version, handler, args),
+  setExtensionDisabled: (name, disabled) => ipcRenderer.invoke('extensions:disable', name, disabled),
   prompt: (text) => ipcRenderer.invoke('prompt:send', text),
   stop: () => ipcRenderer.invoke('turn:stop'),
   answer: (id, option) => ipcRenderer.invoke('permission:answer', id, option),

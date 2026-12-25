@@ -8,7 +8,7 @@ const csp: Plugin = {
   apply: 'build',
   transformIndexHtml: () => [{
     tag: 'meta',
-    attrs: { 'http-equiv': 'Content-Security-Policy', content: "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:" },
+    attrs: { 'http-equiv': 'Content-Security-Policy', content: "default-src 'self'; script-src 'self' planflow-ext:; style-src 'self' 'unsafe-inline'; img-src 'self' data:" },
     injectTo: 'head-prepend',
   }],
 }
@@ -17,7 +17,7 @@ export default defineConfig({
   main: {
     build: {
       rollupOptions: {
-        input: { index: 'src/main/index.ts', daemon: 'src/main/daemon.ts' },
+        input: { index: 'src/main/index.ts', daemon: 'src/main/daemon.ts', 'extension-host': 'src/main/extension-host.ts' },
         // Shared chunks stay beside the entries: paths to resources are relative to the built file.
         output: { chunkFileNames: '[name]-[hash].js' },
       },

@@ -43,14 +43,14 @@ export const stopDaemons = async (): Promise<void> => {
 }
 
 /** Never touches the real ~/.planflow. Pass `root` to restart on the same data. */
-export async function launch(options: { root?: string; scheme?: 'light' | 'dark'; env?: Record<string, string> } = {}): Promise<Running> {
+export async function launch(options: { root?: string; scheme?: 'light' | 'dark'; env?: Record<string, string>; args?: string[] } = {}): Promise<Running> {
   const root = options.root ?? mkdtempSync(join(tmpdir(), 'planflow-e2e-'))
   const project = join(root, 'demo-project')
   mkdirSync(project, { recursive: true })
   const pidFile = join(root, 'agent.pid')
   homes.add(root)
   const app = await _electron.launch({
-    args: [resolve('out/main/index.js')],
+    args: [resolve('out/main/index.js'), ...(options.args ?? [])],
     env: {
       ...(process.env as Record<string, string>),
       PLANFLOW_AGENT: JSON.stringify(['node', resolve('tests/fixtures/fake-agent.mjs')]),

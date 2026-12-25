@@ -57,6 +57,8 @@ One family: **Lucide**, imported from [`react-icons/lu`](https://react-icons.git
 | Show or hide the info pane | `LuPanelRight` |
 | Show or hide the sidebar | `LuPanelLeft` |
 | Go to | `LuArrowRight` |
+| More actions on a row | `LuEllipsis` |
+| Dismiss a notice | `LuX` |
 
 ## Composer
 One text field, two shapes:
@@ -108,6 +110,12 @@ One text field, two shapes:
 - Deleting a thread can be undone until the next delete.
 - Quitting leaves agents running. "Restart background agents" stops them, and asks first only while a turn runs.
 - Right-click offers what the main interface already does: text editing, Copy Link, open or delete a thread.
+
+## Extensions
+- Actions they add to a row sit behind one `LuEllipsis` button, before Delete, shown like other row actions. It opens a list like ⌘K, titled with the row. A row without extension actions has no button.
+- An action's key is one plain character, heard only while its row has focus. A command's key needs ⌘.
+- A failure is a notice above the composer, never in the thread: `LuCircleX`, the extension's name, what it said, Disable and dismiss. One per failure; a long message scrolls.
+- Every extension can be turned off and on from ⌘K. Safe mode says so above the composer.
 
 ## Accessibility
 - A hidden live region says when a turn ends, fails or needs approval. It never repeats replies.

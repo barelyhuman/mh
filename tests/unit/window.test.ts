@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { enabled, menuTemplate } from '../../src/main/menu'
-import { background, saveBounds, savedBounds, textMenu } from '../../src/main/window'
+import { background, safeMode, saveBounds, savedBounds, textMenu } from '../../src/main/window'
 import { initialState, type AppState } from '../../src/shared/thread'
 
 type Item = { id?: string; label?: string; role?: string; submenu?: Item[]; click?: (item: unknown, window: unknown, event: unknown) => void }
@@ -59,6 +59,16 @@ describe('window', () => {
     }
     saveBounds('/no/such/folder/window.json', { x: 0, y: 0, width: 1, height: 1 })
     expect(readFileSync(at, 'utf8')).toBe('nonsense')
+  })
+
+  it('loads no extensions when asked, or with ⇧ held', async () => {
+    const held = async () => '131072\n'
+    const not = async () => '256\n'
+    expect(await safeMode(['app', '--safe-mode'], 'linux', not)).toBe(true)
+    expect(await safeMode(['app'], 'darwin', held)).toBe(true)
+    expect(await safeMode(['app'], 'darwin', not)).toBe(false)
+    expect(await safeMode(['app'], 'darwin', async () => '')).toBe(false)
+    expect(await safeMode(['app'], 'linux', held)).toBe(false)
   })
 
   it('paints the page’s own colour before the page', () => {

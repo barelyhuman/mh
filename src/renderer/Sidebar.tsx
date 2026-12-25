@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react'
-import { LuCircleAlert, LuLoaderCircle, LuPlus, LuTrash2 } from 'react-icons/lu'
+import { LuCircleAlert, LuEllipsis, LuLoaderCircle, LuPlus, LuTrash2 } from 'react-icons/lu'
 import type { AppState, ThreadInfo, WorkspaceInfo } from '../shared/thread'
 import { age } from './age'
 import { label } from './commands'
+import type { Extensions } from './extensions'
 
 interface Props {
   app: AppState
@@ -15,9 +16,12 @@ interface Props {
   /** Sits in the title bar, over the sidebar. */
   toggle: ReactNode
   onRemoveWorkspace: (workspace: WorkspaceInfo) => void
+  /** What extensions add to a thread's row. */
+  actions: Extensions['rows']
+  onActions: (thread: ThreadInfo) => void
 }
 
-export function Sidebar({ app, now, onNew, onNewIn, onOpen, onRemoveThread, onRemoveWorkspace, onThreadMenu, toggle }: Props) {
+export function Sidebar({ app, now, onNew, onNewIn, onOpen, onRemoveThread, onRemoveWorkspace, onThreadMenu, toggle, actions, onActions }: Props) {
   return (
     <aside className="sidebar" aria-label="Sidebar">
       <div className="drag">{toggle}</div>
@@ -44,6 +48,13 @@ export function Sidebar({ app, now, onNew, onNewIn, onOpen, onRemoveThread, onRe
             <div
               key={thread.id} className="line row" data-current={thread.id === app.activeId || undefined}
               onContextMenu={(e) => { e.preventDefault(); onThreadMenu(thread) }}
+              onKeyDown={(e) => {
+                if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.repeat) return
+                const found = actions.find((a) => a.key === e.key.toLowerCase())
+                if (!found) return
+                e.preventDefault()
+                found.run(thread)
+              }}
             >
               <button className="thread-link" aria-current={thread.id === app.activeId || undefined} onClick={() => onOpen(thread.id)}>
                 <span className="mark">
@@ -56,7 +67,12 @@ export function Sidebar({ app, now, onNew, onNewIn, onOpen, onRemoveThread, onRe
                   : thread.running ? <span className="trail" aria-hidden>Running</span>
                   : thread.updated !== undefined && <span className="trail">{age(thread.updated, now)}</span>}
               </button>
-              <button className="action" aria-label={`Delete thread ${thread.title}`} onClick={() => onRemoveThread(thread)}><LuTrash2 aria-hidden /></button>
+              <span className="actions">
+                {actions.length > 0 && (
+                  <button className="action" aria-label={`Actions for ${thread.title}`} title="Actions" onClick={() => onActions(thread)}><LuEllipsis aria-hidden /></button>
+                )}
+                <button className="action" aria-label={`Delete thread ${thread.title}`} onClick={() => onRemoveThread(thread)}><LuTrash2 aria-hidden /></button>
+              </span>
             </div>
           ))}
         </section>

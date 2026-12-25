@@ -1,12 +1,14 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, screen, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, net, protocol, screen, shell, utilityProcess } from 'electron'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { buildExtension } from './build-extension'
 import { Client } from './client'
+import { Extensions, SCHEME, type Child } from './extensions'
 import { daemonId, spawnDaemon } from './launch'
 import { enabled, menuTemplate } from './menu'
 import { socketPath } from './protocol'
-import { background, saveBounds, savedBounds, textMenu } from './window'
+import { background, safeMode, saveBounds, savedBounds, textMenu } from './window'
 import { initialApp, type AppState } from '../shared/thread'
 
 if (process.env['PLANFLOW_USER_DATA']) app.setPath('userData', process.env['PLANFLOW_USER_DATA'])
@@ -40,6 +42,29 @@ connected.then(() => daemon.call('attach')).catch((error: unknown) => {
   // Quitting cuts the call off, and a dialog then would stop the app from closing.
   if (!quitting) dialog.showErrorBox('Plan Flow', String(error))
 })
+
+function fork(name: string): Child {
+  const child = utilityProcess.fork(here('./extension-host.js'), [], { serviceName: `Plan Flow extension ${name}`, stdio: 'inherit' })
+  return {
+    post: (message) => child.postMessage(message),
+    onMessage: (listener) => void child.on('message', listener),
+    onExit: (listener) => void child.on('exit', listener),
+    kill: () => void child.kill(),
+  }
+}
+
+// Extension UI is served from the build cache, and from nowhere else.
+protocol.registerSchemesAsPrivileged([{ scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }])
+let extensions: Extensions | null = null
+
+async function startExtensions(): Promise<void> {
+  extensions = new Extensions({
+    dir: join(root, 'extensions'), cache: join(root, 'cache', 'extensions'), settings: join(root, 'extensions.json'),
+    safe: await safeMode(process.argv, process.platform), build: buildExtension, fork,
+    onChange: (state) => { if (window && !window.isDestroyed()) window.webContents.send('extensions', state) },
+  })
+  await extensions.start()
+}
 
 const boundsFile = join(root, 'window.json')
 
@@ -106,6 +131,12 @@ const forwarded = {
 }
 for (const [channel, method] of Object.entries(forwarded)) ipcMain.handle(channel, (_event, ...args: unknown[]) => daemon.call(method, ...args))
 ipcMain.handle('agents:restart', () => daemon.restart())
+ipcMain.handle('extensions:get', () => extensions?.state() ?? { safe: false, list: [] })
+ipcMain.handle('extensions:call', (_event, name: unknown, version: unknown, handler: unknown, args: unknown) => {
+  if (!extensions) throw new Error('Extensions are still loading.')
+  return extensions.call(String(name), Number(version), String(handler), Array.isArray(args) ? args : [])
+})
+ipcMain.handle('extensions:disable', (_event, name: unknown, disabled: unknown) => extensions?.setDisabled(String(name), Boolean(disabled)))
 ipcMain.handle('thread:menu', (event, id: unknown) => {
   Menu.buildFromTemplate([
     { id: 'row.open', label: 'Open Thread', click: () => send(`thread.open:${String(id)}`) },
@@ -118,10 +149,20 @@ void app.whenReady().then(() => {
   nativeTheme.on('updated', () => {
     if (window && !window.isDestroyed()) window.setBackgroundColor(background(nativeTheme.shouldUseDarkColors))
   })
+  protocol.handle(SCHEME, async (request) => {
+    const file = extensions?.file(new URL(request.url).pathname)
+    if (!file) return new Response(null, { status: 404 })
+    const response = await net.fetch(pathToFileURL(file).href)
+    return new Response(response.body, { headers: { 'content-type': 'text/javascript', 'access-control-allow-origin': '*' } })
+  })
   createWindow()
+  startExtensions().catch((error: unknown) => console.error('Extensions did not load:', error))
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow() })
 })
 app.on('window-all-closed', () => { if (process.platform !== 'darwin' || process.env['PLANFLOW_USER_DATA']) app.quit() })
 // Only the connection: agents and running turns carry on.
 app.on('before-quit', () => { quitting = true })
-app.on('will-quit', () => daemon.close())
+app.on('will-quit', () => {
+  daemon.close()
+  extensions?.dispose()
+})

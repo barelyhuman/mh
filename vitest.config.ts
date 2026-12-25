@@ -6,7 +6,7 @@ export default defineConfig({
     coverage: {
       include: ['src/**/*.{ts,tsx}', 'resources/**/*.ts'],
       // Electron wiring only runs inside Electron; tests/e2e covers it.
-      exclude: ['src/main/index.ts', 'src/main/daemon.ts', 'src/preload/**', 'src/renderer/main.tsx', 'src/shared/api.ts'],
+      exclude: ['src/main/index.ts', 'src/main/daemon.ts', 'src/main/extension-host.ts', 'src/preload/**', 'src/renderer/main.tsx', 'src/shared/api.ts'],
       thresholds: { lines: 90, statements: 90, functions: 90, branches: 85 },
     },
   },
