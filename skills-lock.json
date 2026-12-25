@@ -1,5 +1,12 @@
 {
   "skills": {
+    "apple-hig": {
+      "commit": "2206ff935b4affa9ad249a5399a3e8e29f5f6edd",
+      "computedHash": "97d6792964e7447fb29408369c49d82d2d11f196a46e154dbe5a82e7c827ee50",
+      "skillPath": "SKILL.md",
+      "source": "justinwetch/HIGAgentSkills",
+      "sourceType": "github"
+    },
     "autopilot": {
       "commit": "aa78b6a161b6a69428d729a2b83cc57a452e63cf",
       "computedHash": "72eacf1df4b3d19acd71fb228a5d1ffd1babde76ddc4a688c82a7af6d7ea25ea",
