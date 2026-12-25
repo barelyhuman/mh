@@ -17,7 +17,7 @@ Which document owns what:
 - `src/renderer`: React UI; every action is a `Command` in `App.tsx`
 - `resources/pi`: the gate loaded into pi and its launch script
 - `tests/unit`, `tests/e2e`, `tests/fixtures`: Vitest unit tests, Playwright screenshot tests, the `fake-agent.mjs` fixture
-- `evals`: behaviour evals against the real agents
+- `evals`: behaviour evals against the real agents, in `pi/` and `claude/` (`session`, `threads`, `app`) and `daemon`
 
 ## Run
 
@@ -35,6 +35,19 @@ Every change ships with evidence:
 1. `pnpm verify` passes — typecheck, Vitest with a coverage gate (90% lines, 85% branches), build, and the Playwright screenshot tests.
 2. New UI has a screenshot test, and you have looked at the image. Screenshot baselines in `tests/e2e/screenshots/` are macOS only. After an intended UI change, run `pnpm test:ui --update-snapshots` (it rebuilds first) and look at every changed image.
 3. New behaviour has a scenario against `tests/fixtures/fake-agent.mjs`, and one in `evals/` if it depends on the real agent. `pnpm evals` runs against your pi and Claude accounts; the pi evals leave your extensions out and pin a model — set `PLANFLOW_PI_ARGS` to change the pi arguments.
+
+## Evals
+
+They call real models, so run the sets your change touches. An argument matches file paths.
+
+| You changed | Run |
+|---|---|
+| Only looks or wording (an icon, CSS, a label) | none: `pnpm verify` covers it |
+| How pi or Claude is driven (`session.ts`, `agent.ts`, `tools.ts`, `resources/pi`) | `pnpm evals pi/session claude/session` |
+| Saved threads or model choice (`threads.ts`, `store.ts`, `options.ts`) | `pnpm evals threads` |
+| The daemon or its client (`server.ts`, `client.ts`, `launch.ts`, `protocol.ts`, the build config) | `pnpm evals daemon app` |
+| One agent's adapter or its version | `pnpm evals pi/` or `pnpm evals claude/` |
+| Unsure, or a release | `pnpm evals` |
 
 ## Conventions
 
