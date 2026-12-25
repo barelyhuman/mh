@@ -1,11 +1,14 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { connect } from 'node:net'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
-import { launch, type Running } from './launch'
+import { lines, socketPath, type Hello } from '../../src/main/protocol'
+import { launch, stopDaemon, stopDaemons, type Running } from './launch'
 
 let running: Running | null = null
 const start = async (options?: Parameters<typeof launch>[0]) => (running = await launch(options))
-test.afterEach(async () => { await running?.app.close(); running = null })
+test.afterEach(async () => { await running?.app.close(); running = null; await stopDaemons() })
 
 const ready = (page: Page) => expect(page.getByText('What should we work on?')).toBeVisible()
 /** The reply can be on screen while the turn is still ending. */
@@ -171,6 +174,7 @@ test('threads and workspaces come back after a restart, with context', async () 
   await expect(first.page.locator('.agent')).toContainText('new s-')
   const session = (await first.page.locator('.agent').textContent())!.split(' ')[1]!
   await first.app.close()
+  await stopDaemon(first.root)
 
   const { page } = await start({ root: first.root })
   await ready(page)
@@ -301,6 +305,28 @@ for (const scheme of ['light', 'dark'] as const) {
     expect(errors).toEqual([])
   })
 
+  test(`screen: model picker while the agent starts, from the remembered list, ${scheme}`, async () => {
+    const env = { FAKE_SLOW: '4000' }
+    const first = await start({ scheme, env })
+    await ready(first.page)
+    await first.app.close()
+    await stopDaemon(first.root)
+
+    const { page } = await start({ scheme, env, root: first.root })
+    await expect(page.getByRole('button', { name: 'Model' })).toContainText('Swift 2')
+    await page.keyboard.press('Meta+Shift+m')
+    const dialog = page.getByRole('dialog', { name: 'Choose model' })
+    await expect(dialog).toContainText('Starting pi…')
+    await expect(dialog.getByRole('option').first()).toBeVisible()
+    await shot(page, `${scheme}-picker-starting-cached`)
+    // Picked before the agent has answered, and used once it has.
+    await dialog.getByRole('combobox', { name: 'Search models' }).fill('animal 7')
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('button', { name: 'Model' })).toContainText('Animal 7')
+    await send(page, 'which model')
+    await expect(page.locator('.agent')).toHaveText('zoo/animal-7 medium')
+  })
+
   test(`screen: model picker while the agent starts, ${scheme}`, async () => {
     const { page } = await start({ scheme, env: { FAKE_SLOW: '4000' } })
     await expect(page.getByRole('button', { name: 'Model' })).toBeVisible()
@@ -371,6 +397,7 @@ test('the model picked is used again after a restart', async () => {
   await first.page.keyboard.press('Enter')
   await expect(first.page.getByRole('button', { name: 'Model' })).toContainText('Animal 7')
   await first.app.close()
+  await stopDaemon(first.root)
 
   const { page } = await start({ root: first.root })
   await ready(page)
@@ -444,13 +471,78 @@ test('the page has no Node access', async () => {
   expect(await page.evaluate(() => [typeof (globalThis as Record<string, unknown>)['require'], typeof (globalThis as Record<string, unknown>)['process']])).toEqual(['undefined', 'undefined'])
 })
 
-test('quitting leaves no agent process behind', async () => {
-  const { app, page, pid } = await start()
+const alive = (pid: number) => { try { process.kill(pid, 0); return 'alive' } catch { return 'gone' } }
+
+test('quitting leaves the agents running, and a relaunch finds them warm', async () => {
+  const first = await start()
+  await ready(first.page)
+  await send(first.page, 'which session')
+  await idle(first.page)
+  const session = (await first.page.locator('.agent').textContent())!.split(' ')[1]!
+  const agent = Number(session.slice(2))
+  await first.app.close()
+  expect(alive(agent)).toBe('alive')
+
+  const { page, errors } = await start({ root: first.root })
   await ready(page)
-  const agent = pid()
-  await app.close()
-  running = null
-  await expect.poll(() => { try { process.kill(agent, 0); return 'alive' } catch { return 'gone' } }).toBe('gone')
+  await page.keyboard.press('Meta+b')
+  await page.getByLabel('Sidebar').getByRole('button', { name: /^which session/ }).click()
+  await send(page, 'which session now')
+  // The same process, never resumed.
+  await expect(page.locator('.agent').last()).toHaveText(`new ${session}`)
+  expect(errors).toEqual([])
+})
+
+test('a turn finishes while the app is closed', async () => {
+  const first = await start()
+  await ready(first.page)
+  await send(first.page, 'write the note')
+  await expect(first.page.getByRole('button', { name: 'Reject' })).toBeFocused()
+  await first.app.close()
+  expect(existsSync(join(first.folder, 'note.txt'))).toBe(false)
+
+  // The question is what is shown, and nothing was approved in the meantime.
+  const { page } = await start({ root: first.root })
+  await page.getByRole('button', { name: 'Allow once' }).click()
+  await expect(page.getByText('Wrote note.txt.')).toBeVisible()
+  expect(existsSync(join(first.folder, 'note.txt'))).toBe(true)
+})
+
+test('a daemon that dies is started again, with the thread still there', async () => {
+  const { page, root } = await start()
+  await ready(page)
+  await send(page, 'remember this')
+  await expect(page.locator('.agent')).toContainText('You said: remember this')
+  await idle(page)
+  const socket = socketPath(join(root, 'home'))
+  const pid = await new Promise<number>((done) => {
+    const connection = connect(socket)
+    connection.setEncoding('utf8')
+    connection.on('data', lines((message) => {
+      const { hello } = message as { hello?: Hello }
+      if (hello) { done(hello.pid); connection.destroy() }
+    }))
+  })
+  process.kill(pid, 'SIGKILL')
+  await expect.poll(() => alive(pid)).toBe('gone')
+  await expect(page.locator('.agent')).toContainText('You said: remember this')
+  await send(page, 'still here')
+  await expect(page.locator('.agent').last()).toContainText('You said: still here')
+})
+
+test('restarting background agents asks first while a turn runs, then stops them', async () => {
+  const { page } = await start()
+  await ready(page)
+  await send(page, 'slow one')
+  await expect(page.getByText('Working on it.')).toBeVisible()
+  await page.keyboard.press('Meta+k')
+  await page.getByRole('combobox', { name: 'Command' }).fill('restart background')
+  await page.keyboard.press('Enter')
+  const dialog = page.getByRole('alertdialog')
+  await expect(dialog).toContainText('A turn is running')
+  await dialog.getByRole('button', { name: 'Restart' }).click()
+  await expect(page.getByRole('button', { name: /^Send/ })).toBeVisible()
+  await expect(page.getByText('Working on it.')).toBeVisible()
 })
 
 /** Like pi: thinking levels for modes, and a banner it sends as if it were a reply. */
@@ -814,3 +906,13 @@ for (const scheme of ['light', 'dark'] as const) {
     await shot(page, `${scheme}-contrast`)
   })
 }
+
+test('the built daemon finds the pi launcher', async () => {
+  // A stand-in pi on the PATH: the real pi.sh and adapter run, not the fake agent.
+  const bin = mkdtempSync(join(tmpdir(), 'planflow-bin-'))
+  const ran = join(bin, 'ran')
+  writeFileSync(join(bin, 'pi'), `#!/bin/sh\necho "$@" > '${ran}'\nexit 1\n`, { mode: 0o755 })
+  await start({ env: { PLANFLOW_AGENT: '', PATH: `${bin}:${process.env['PATH']}` } })
+  await expect.poll(() => existsSync(ran)).toBe(true)
+  expect(readFileSync(ran, 'utf8')).toContain('gate.ts')
+})

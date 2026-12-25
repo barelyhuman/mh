@@ -166,6 +166,13 @@ export function App({ api }: { api: Api }) {
     void api.newThread(agent)
   }
 
+  const working = running || app.workspaces.some((w) => w.threads.some((t) => t.running))
+  const restartAgents = useCallback(() => {
+    const restart = (): void => void api.restartAgents()
+    if (!working) return restart()
+    setQuestion({ title: 'Restart background agents?', detail: 'A turn is running. It will be stopped.', action: 'Restart', run: restart })
+  }, [api, working])
+
   const commands = useMemo<Command[]>(() => [
     { id: 'palette', title: 'Show commands', key: 'mod+k', run: () => setOverlay((o) => (o === 'palette' ? null : 'palette')) },
     { id: 'workspaces', title: 'Switch workspace…', key: 'mod+o', run: () => setOverlay((o) => (o === 'workspaces' ? null : 'workspaces')) },
@@ -187,6 +194,7 @@ export function App({ api }: { api: Api }) {
     { id: 'sidebar', title: 'Toggle sidebar', key: 'mod+b', run: toggleSidebar },
     { id: 'info', title: 'Toggle info pane', key: 'mod+j', run: toggleInfo },
     { id: 'composer', title: 'Focus prompt', key: 'mod+l', run: () => composer.current?.focus() },
+    { id: 'agents.restart', title: 'Restart background agents', run: restartAgents },
     { id: 'stop', title: 'Stop the agent', key: 'escape', enabled: () => running, run: () => void api.stop() },
     // Only from within the card, so that it cannot be a habit typed into the prompt. Never "always".
     {
@@ -198,7 +206,7 @@ export function App({ api }: { api: Api }) {
       id: `mode.${mode.id}`, title: kind === 'Mode' ? `Mode: ${mode.name}` : mode.name, run: () => void api.setMode(mode.id),
     })),
     ...(thinking?.choices ?? []).map((c) => ({ id: `thinking.${c.value}`, title: `Thinking: ${c.name}`, run: () => choose('thinking', c.value) })),
-  ], [api, running, saved, workspace, state.modes, thinking, choose, permission, once, askRemoveThread, askRemoveWorkspace, toggleSidebar, toggleInfo, app.deleted])
+  ], [api, running, saved, workspace, state.modes, thinking, choose, permission, once, askRemoveThread, askRemoveWorkspace, toggleSidebar, toggleInfo, app.deleted, restartAgents])
 
   // An open overlay owns the keyboard and the menus, apart from what toggles it.
   const blocked = useCallback((id: string) => question !== null || (overlay !== null && id !== overlay), [overlay, question])

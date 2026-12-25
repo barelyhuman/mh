@@ -44,6 +44,8 @@ export function menuTemplate(send: (command: string, byKey: boolean) => void, de
         item('composer', 'Focus Prompt', 'CmdOrCtrl+L'),
         { type: 'separator' },
         item('stop', 'Stop', 'CmdOrCtrl+.'),
+        { type: 'separator' },
+        item('agents.restart', 'Restart Background Agents'),
       ],
     },
     { role: 'windowMenu' },

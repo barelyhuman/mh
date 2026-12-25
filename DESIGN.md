@@ -61,6 +61,7 @@ One text field, two shapes:
 ## Model picker
 - One popover for who answers: agent tabs, search, models, thinking level. Permission modes stay outside it.
 - The list has a set height, so the search field never moves while typing.
+- While an agent starts, the list it offered last time is shown and can be used, under "Starting …". Thinking levels show only for the model they belong to. With nothing remembered, it says only that the agent is starting.
 - Recent (the last three picked) comes first, then one group per provider. No model is listed twice; searching shows one flat list.
 - Ollama models go by their id, with Ollama's description beside it.
 - The agent can be changed until the first prompt. After that the other one reads "New thread with …", because a thread keeps its agent.
@@ -91,6 +92,7 @@ One text field, two shapes:
 - Dialogs are native `<dialog>`s: focus cannot leave them. Cancel has focus; the destructive button has `minus` text and a `strong` border.
 - A dialog sits in the middle of the window, over everything else dimmed (`dim`), as a macOS alert does.
 - Deleting a thread can be undone until the next delete.
+- Quitting leaves agents running. "Restart background agents" stops them, and asks first only while a turn runs.
 - Right-click offers what the main interface already does: text editing, Copy Link, open or delete a thread.
 
 ## Accessibility

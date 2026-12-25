@@ -11,7 +11,9 @@ Which document owns what:
 ## Layout
 
 - `src/shared`: thread state and its reducer (pure)
-- `src/main`: window, IPC, the ACP session
+- `src/main`: the app (window, menu, IPC) and the daemon the agents run in
+  - `index.ts` is a client of the daemon (`client.ts`, `launch.ts`); `daemon.ts` and `server.ts` run `threads.ts`, `session.ts` and `store.ts`
+  - `protocol.ts` is what both ends share
 - `src/renderer`: React UI; every action is a `Command` in `App.tsx`
 - `resources/pi`: the gate loaded into pi and its launch script
 - `tests/unit`, `tests/e2e`, `tests/fixtures`: Vitest unit tests, Playwright screenshot tests, the `fake-agent.mjs` fixture
@@ -23,6 +25,8 @@ Which document owns what:
 mise trust && mise install && pnpm install
 pnpm dev        # open the app
 ```
+
+Agents run in a daemon that carries on after the app quits. It logs to `~/.planflow/daemon.log`. "Restart background agents" (⌘K) stops it and everything in it. A rebuilt or reconfigured app replaces it once no turn is running.
 
 ## Gates
 

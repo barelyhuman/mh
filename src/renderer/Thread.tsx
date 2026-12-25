@@ -1,8 +1,8 @@
 import { useLayoutEffect, useRef } from 'react'
-import Markdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
 import { LuCircleX, LuLoaderCircle } from 'react-icons/lu'
 import { AGENTS, type AgentName, type Item, type ThreadState } from '../shared/thread'
+import Markdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
 
 type Tool = Extract<Item, { kind: 'tool' }>
 type Notice = Extract<Item, { kind: 'notice' }>

@@ -5,7 +5,7 @@ A tiny harness of my own. Cursor's way of working, with any provider, and no com
 
 Core loop: open app → prompt → (optionally) plan → run → review. A plain prompt always runs directly.
 
-Agents connect through ACP: `pi-acp` for pi (the default), `claude-agent-acp` for Claude, `codex-acp` for Codex, `opencode acp` for others. Stack: Electron, TypeScript, React, Monaco; Node and pnpm pinned by mise.
+Agents live in a local daemon, so they are warm when the app opens and turns finish while it is closed. Agents connect through ACP: `pi-acp` for pi (the default), `claude-agent-acp` for Claude, `codex-acp` for Codex, `opencode acp` for others. Stack: Electron, TypeScript, React, Monaco; Node and pnpm pinned by mise.
 
 ## 2. UI layout
 The middle is where work happens. Chat, plans, the editor and diffs are all tabs there. The sides only help you find and understand things.
@@ -64,6 +64,7 @@ Rules
 | Command palette and keybindings | Review tab |
 | ACP connection, stop, permission prompts | Worktrees |
 | Extension loader, safe mode | |
+| The agent daemon | |
 
 Bundled extensions use the same API as mine and can be turned off. To change how one works, edit its source.
 

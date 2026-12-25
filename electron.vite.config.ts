@@ -14,7 +14,15 @@ const csp: Plugin = {
 }
 
 export default defineConfig({
-  main: {},
+  main: {
+    build: {
+      rollupOptions: {
+        input: { index: 'src/main/index.ts', daemon: 'src/main/daemon.ts' },
+        // Shared chunks stay beside the entries: paths to resources are relative to the built file.
+        output: { chunkFileNames: '[name]-[hash].js' },
+      },
+    },
+  },
   preload: { build: { rollupOptions: { output: { format: 'cjs', entryFileNames: '[name].cjs' } } } },
   renderer: { plugins: [react(), csp] },
 })
