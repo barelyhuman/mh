@@ -3,6 +3,7 @@
   --bg: #f9f8f8; --side: #eeeeee; --card: #ffffff; --text: #1f1f1f; --grey: #5f5f5f; --off: #9a9a9a;
   --line: #e5e5e5; --strong: #8a8a8a; --hover: #eaeaea; --select: #e2e2e2;
   --plus: #166b40; --minus: #b01e36; --link: #1b5e9e; --attn: #855400;
+  --dim: rgb(0 0 0 / 0.25);
   --mono: 12px/1.6 ui-monospace, Menlo, monospace;
   color-scheme: light dark;
   font: 13px/1.6 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -12,6 +13,7 @@
     --bg: #181818; --side: #141414; --card: #1f1f1f; --text: #e8e8e8; --grey: #a0a0a0; --off: #6e6e6e;
     --line: #2e2e2e; --strong: #6e6e6e; --hover: #242424; --select: #2c2c2c;
     --plus: #5cc48c; --minus: #ff8592; --link: #80b4f0; --attn: #e3ac52;
+    --dim: rgb(0 0 0 / 0.55);
   }
 }
 * { box-sizing: border-box; }
@@ -33,25 +35,38 @@ button:disabled { background: transparent; color: var(--off); }
 .chooser:hover:not(:disabled), .popup select:hover { color: var(--text); }
 .chooser[aria-expanded='true'] { background: var(--select); color: var(--text); }
 .icon { padding: 2px 6px; color: var(--grey); }
-kbd { font: 11px/1 inherit; font-family: inherit; color: var(--grey); }
+kbd { font-family: inherit; font-size: 11px; line-height: 1; color: var(--grey); }
 /* Icons take the text's colour and never shrink. */
 svg { flex: none; width: 1em; height: 1em; font-size: 14px; }
 .attn { color: var(--attn); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 .app { display: flex; height: 100%; }
-aside { width: 216px; flex: none; padding: 0 8px 16px; overflow: auto; }
-.sidebar { background: var(--side); border-right: 1px solid var(--line); }
-.info { border-left: 1px solid var(--line); width: 232px; padding: 0 16px 16px; }
+/* The wrapper has the width; it gives way before the conversation gets too narrow. */
+.pane { width: 216px; flex: 0 1 auto; min-width: 160px; display: flex; }
+.pane:has(> .info) { width: 232px; min-width: 184px; }
+aside { flex: 1; min-width: 0; padding: 0 8px 16px; overflow: auto; }
+.sidebar { background: var(--side); }
+.info { padding: 0 16px 16px; }
+/* A 1px line that is 9px to grab. */
+.resizer { flex: none; width: 1px; background: var(--line); position: relative; z-index: 1; cursor: col-resize; -webkit-app-region: no-drag; }
+.resizer::after { content: ''; position: absolute; inset: 0 -4px; }
+.resizer:hover, .resizer:focus-visible { background: var(--strong); outline: none; box-shadow: 0 0 0 1px var(--strong); }
+/* Beside the window's own buttons, whether the sidebar is open or not. */
+.sidebar-toggle { position: fixed; top: 10px; left: 80px; height: 28px; z-index: 1; -webkit-app-region: no-drag; }
+.icon[aria-pressed='true'] { color: var(--text); }
 .drag { height: 48px; -webkit-app-region: drag; }
 .empty, .notice, .hint, dt { color: var(--grey); }
 dl { margin: 0; } dt { margin-top: 14px; font-size: 12px; } dd { margin: 0; } .path { word-break: break-all; }
 
-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+main { flex: 1 1 0; min-width: 360px; display: flex; flex-direction: column; }
 .column { width: 100%; max-width: 712px; margin: 0 auto; padding: 0 16px; }
-header { height: 48px; flex: none; container-type: inline-size; -webkit-app-region: drag; }
+header { height: 48px; flex: none; position: relative; container-type: inline-size; -webkit-app-region: drag; }
 header .column { height: 100%; display: flex; align-items: center; gap: 8px; }
-.app[data-sidebar='false'] header .column { padding-left: max(16px, calc(88px - max(0px, (100cqw - 712px) / 2))); }
+/* At the pane's right edge whatever the column does; the title stops short of it. */
+header .column { padding-right: max(16px, calc(48px - max(0px, (100cqw - 712px) / 2))); }
+.info-toggle { position: absolute; top: 10px; right: 10px; height: 28px; }
+.app[data-sidebar='false'] header .column { padding-left: max(16px, calc(120px - max(0px, (100cqw - 712px) / 2))); }
 header h1 { flex: 1; min-width: 0; font-size: 13px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 header button { -webkit-app-region: no-drag; white-space: nowrap; }
 
@@ -91,8 +106,10 @@ header button { -webkit-app-region: no-drag; white-space: nowrap; }
 .failure .ask > svg { color: var(--minus); }
 .ask h2 { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
 .ask small { flex: none; color: var(--grey); font-size: 12px; }
-.permission .body { min-height: 0; overflow: auto; }
-.dock { flex: 0 1 auto; min-height: 0; padding-bottom: 8px; }
+.permission .body { flex: 0 1 auto; min-height: 0; overflow: auto; }
+.permission .ask, .permission .more { flex: none; }
+.dock { flex: 0 1 auto; min-height: 150px; display: flex; flex-direction: column; justify-content: flex-end; padding-bottom: 8px; }
+.dock .permission { flex: 0 1 auto; min-height: 0; }
 /* The whole command, as written: it is what is being approved. */
 .detail { font: var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 30vh; overflow: auto; margin-top: 8px; border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; background: var(--bg); }
 .plan { margin-top: 8px; }
@@ -104,13 +121,16 @@ header button { -webkit-app-region: no-drag; white-space: nowrap; }
 .choices { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 10px; }
 
 /* The composer: a pill for a follow-up, a card for anything longer. */
-.composer { flex: none; padding-bottom: 16px; }
-.composer .box { position: relative; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+.composer { flex: none; display: flex; flex-direction: column; padding-bottom: 16px; }
+/* Beside a waiting card, a long draft gives up height so the card keeps its buttons. */
+.dock ~ .composer:has(.box:not(.pill)) { flex: 0 1 auto; min-height: 120px; }
+.composer .box { position: relative; min-height: 0; display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
 .composer .box:focus-within { border-color: var(--strong); }
 .composer textarea { width: 100%; min-width: 0; resize: none; field-sizing: content; max-height: 30vh; background: transparent; border: 0; padding: 10px 14px 4px; outline: none; display: block; }
 .composer textarea::placeholder, .search input::placeholder { color: var(--grey); }
-.composer .controls { display: flex; align-items: center; gap: 4px; padding: 6px; min-width: 0; }
-.composer .box.pill { display: flex; align-items: center; border-radius: 20px; }
+.composer textarea { flex: 0 1 auto; min-height: 39px; }
+.composer .controls { flex: none; display: flex; align-items: center; gap: 4px; padding: 6px; min-width: 0; }
+.composer .box.pill { flex-direction: row; align-items: center; border-radius: 20px; }
 .composer .box.pill textarea { flex: 1; padding: 9px 8px 9px 16px; }
 .composer .box.pill .controls { flex: none; max-width: 75%; padding: 5px; }
 .composer .controls > * { flex-shrink: 0; }
@@ -184,7 +204,10 @@ main[data-fresh] .composer textarea { padding-top: 14px; }
 .palette li.group { min-height: 0; }
 .palette li kbd { margin-left: auto; }
 .hint { flex: 1; min-width: 0; text-align: right; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.confirm { width: min(400px, 90vw); padding: 16px; height: fit-content; }
+.confirm { width: min(400px, 90vw); padding: 0; color: inherit; -webkit-app-region: no-drag; }
+.confirm::backdrop { background: var(--dim); }
+.sheet { padding: 16px; }
+.destructive { color: var(--minus); border-color: var(--strong); }
 .confirm h2 { font-size: 13px; font-weight: 600; }
 /* Focus is set by the app, which does not count as "visible" to the browser. */
 .confirm button:focus { outline: 2px solid var(--grey); outline-offset: 1px; }
@@ -203,8 +226,9 @@ main[data-fresh] .composer textarea { padding-top: 14px; }
 .picker .tabs button[aria-selected='true'], .picker .thinking button[aria-checked='true'] { background: var(--select); }
 .picker .search .clear { padding: 4px; min-width: 28px; justify-content: center; }
 /* A set height, so the search field stays put as results narrow. Only the list gives way in a short window. */
-.picker > ul { padding: 4px; flex: 0 1 260px; min-height: 0; overflow: auto; }
-.picker li small { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--grey); font-size: 12px; }
+.picker > .panel { flex: 0 1 260px; min-height: 0; display: flex; flex-direction: column; }
+.panel > ul { padding: 4px; flex: 1; min-height: 0; overflow: auto; }
+.picker li small { margin-left: auto; flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--grey); font-size: 12px; }
 .picker li[aria-selected='true'] small { color: var(--text); }
 .picker li[aria-disabled='true'] { color: var(--off); }
 .picker li .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -226,7 +250,18 @@ main[data-fresh] .composer textarea { padding-top: 14px; }
   .composer .controls > .model:has(.model-name) { min-width: 88px; }
 }
 @media (max-width: 900px) {
-  aside { width: 184px; }
+  .pane, .pane:has(> .info) { width: 184px; }
 }
 main[data-fresh] .retry { display: flex; justify-content: center; }
 main[data-fresh] .thread .notice { align-self: center; }
+.undo { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; padding: 4px 4px 4px 14px; font-size: 12px; background: var(--card); border: 1px solid var(--line); border-radius: 6px; }
+.undo span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.column:has(> .undo) { flex: none; }
+main[data-fresh] .column:has(> .undo) { max-width: 652px; }
+/* System Settings, Accessibility, Increase contrast. */
+@media (prefers-contrast: more) {
+  :root { --line: #767676; --strong: #404040; --grey: #3d3d3d; --off: #6e6e6e; }
+}
+@media (prefers-contrast: more) and (prefers-color-scheme: dark) {
+  :root { --line: #8a8a8a; --strong: #c4c4c4; --grey: #d0d0d0; --off: #8a8a8a; }
+}

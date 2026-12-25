@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { LuArrowRight, LuArrowUp, LuChevronDown, LuCircleAlert, LuFolder, LuFolderOpen, LuHouse, LuPanelRight, LuSquare } from 'react-icons/lu'
+import { LuArrowRight, LuArrowUp, LuChevronDown, LuCircleAlert, LuFolder, LuFolderOpen, LuHouse, LuPanelLeft, LuPanelRight, LuSquare } from 'react-icons/lu'
 import type { Api } from '../shared/api'
 import { AGENTS, DEFAULT_AGENT, initialApp, modeKind, threadTitle, type AgentName, type AppState, type OptionKind, type ThreadInfo, type WorkspaceInfo } from '../shared/thread'
 import { find, label, type Command } from './commands'
 import { Confirm, type Question } from './Confirm'
 import { ModelPicker } from './ModelPicker'
 import { Palette } from './Palette'
-import { PermissionCard } from './Permission'
+import { onlyOnce, PermissionCard } from './Permission'
 import { Recent } from './Recent'
+import { Resizer, useWidth } from './Resizer'
 import { Sidebar } from './Sidebar'
 import { Thread } from './Thread'
 
@@ -38,6 +39,17 @@ export function App({ api }: { api: Api }) {
   const [app, setApp] = useState<AppState>(initialApp)
   const [sidebar, toggleSidebar] = useSaved('sidebar')
   const [info, toggleInfo] = useSaved('info')
+  const sidebarSize = useWidth('sidebar')
+  const infoSize = useWidth('info')
+  // What a screen reader is told about the thread. Replies are not repeated here.
+  const [news, setNews] = useState('')
+  const seen = useRef({ id: '', status: '', permission: '' })
+  // The last command run, and whether the keyboard or the menu ran it.
+  const ran = useRef({ id: '', byKey: false, at: 0 })
+  // The deleted thread on offer, and the thread it is being offered over.
+  const [offer, setOffer] = useState<{ id: string; over: string | null } | null>(null)
+  const toggle = useRef<HTMLButtonElement>(null)
+  const refocus = useRef(false)
   const [overlay, setOverlay] = useState<'palette' | 'workspaces' | 'models' | null>(null)
   const [question, setQuestion] = useState<Question | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
@@ -79,7 +91,43 @@ export function App({ api }: { api: Api }) {
     else if (pill && (draft.includes('\n') || composer.current!.scrollHeight > 48)) setTall(active)
   }, [draft, active, pill])
   const permission = state.permissions[0]
-  const once = permission?.options.find((o) => o.kind === 'allow_once')
+  const once = onlyOnce(permission)
+  const last = state.items.at(-1)
+  useEffect(() => {
+    const before = seen.current
+    const now = { id: active, status: state.status, permission: permission?.id ?? '' }
+    seen.current = now
+    // Opening another thread is not something that happened in it.
+    if (before.id !== now.id) return setNews('')
+    if (permission && before.permission !== now.permission) {
+      const said = `Approval needed: ${permission.title} ${permission.detail?.split('\n')[0] ?? ''}`.trim()
+      // Two alike in a row must still differ, or the second is not read out.
+      return setNews((was) => (was === said ? `${said}\u00a0` : said))
+    }
+    if (before.permission && !now.permission) setNews('')
+    if (before.status === now.status) return
+    if (now.status === 'error') setNews('The agent stopped with an error.')
+    else if (before.status === 'running' && now.status === 'ready') {
+      setNews(last?.kind === 'notice' ? 'The turn ended early. See the last message.' : `${AGENTS[app.agent]} finished.`)
+    } else setNews('')
+  }, [active, state.status, permission, last, app.agent])
+  // Undo is offered for a while, and only until you move on. The menu keeps it.
+  useEffect(() => {
+    if (!app.deleted) return setOffer(null)
+    setOffer({ id: app.deleted.id, over: null })
+    const timer = setTimeout(() => setOffer(null), 10_000)
+    return () => clearTimeout(timer)
+  }, [app.deleted?.id])
+  useEffect(() => {
+    if (!app.activeId) return
+    setOffer((was) => (!was ? was : was.over === null ? { ...was, over: app.activeId } : was.over === app.activeId ? was : null))
+  }, [app.activeId, offer?.id])
+  // The toggle moves between the sidebar and the header; keep the keyboard on it.
+  useLayoutEffect(() => {
+    if (!refocus.current) return
+    refocus.current = false
+    toggle.current?.focus()
+  }, [sidebar])
   const workspace = app.workspaces.find((w) => w.path === state.folder)
   const saved = workspace?.threads.find((t) => t.id === app.activeId)
   const kind = modeKind(state.modes)
@@ -132,6 +180,10 @@ export function App({ api }: { api: Api }) {
       id: 'workspace.remove', title: 'Remove workspace', enabled: () => workspace !== undefined && !workspace.home,
       run: () => askRemoveWorkspace(workspace!),
     },
+    {
+      id: 'thread.restore', title: 'Restore deleted thread', enabled: () => Boolean(app.deleted),
+      run: () => void api.restoreThread(),
+    },
     { id: 'sidebar', title: 'Toggle sidebar', key: 'mod+b', run: toggleSidebar },
     { id: 'info', title: 'Toggle info pane', key: 'mod+j', run: toggleInfo },
     { id: 'composer', title: 'Focus prompt', key: 'mod+l', run: () => composer.current?.focus() },
@@ -146,24 +198,51 @@ export function App({ api }: { api: Api }) {
       id: `mode.${mode.id}`, title: kind === 'Mode' ? `Mode: ${mode.name}` : mode.name, run: () => void api.setMode(mode.id),
     })),
     ...(thinking?.choices ?? []).map((c) => ({ id: `thinking.${c.value}`, title: `Thinking: ${c.name}`, run: () => choose('thinking', c.value) })),
-  ], [api, running, saved, workspace, state.modes, thinking, choose, permission, once, askRemoveThread, askRemoveWorkspace, toggleSidebar, toggleInfo])
+  ], [api, running, saved, workspace, state.modes, thinking, choose, permission, once, askRemoveThread, askRemoveWorkspace, toggleSidebar, toggleInfo, app.deleted])
+
+  // An open overlay owns the keyboard and the menus, apart from what toggles it.
+  const blocked = useCallback((id: string) => question !== null || (overlay !== null && id !== overlay), [overlay, question])
+
+  /** A menu shortcut can reach us as a keydown and as a menu command, in either order. */
+  const twice = useCallback((id: string, byKey: boolean): boolean => {
+    const last = ran.current
+    const now = performance.now()
+    ran.current = { id, byKey, at: now }
+    return last.id === id && last.byKey !== byKey && now - last.at < 250
+  }, [])
+
+  useEffect(() => api.onCommand((id, byShortcut) => {
+    const colon = id.indexOf(':')
+    if (colon > 0) {
+      // From a thread row's right-click menu.
+      const thread = app.workspaces.flatMap((w) => w.threads).find((t) => t.id === id.slice(colon + 1))
+      if (!thread || blocked(id)) return
+      return id.startsWith('thread.open:') ? void api.openThread(thread.id) : askRemoveThread(thread)
+    }
+    const command = commands.find((c) => c.id === id)
+    if (!command || blocked(id) || !(command.enabled?.() ?? true)) return
+    // Chosen with the pointer, it always runs.
+    if (byShortcut && twice(id, false)) return
+    command.run()
+  }), [api, commands, blocked, twice, app.workspaces, askRemoveThread])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
       const command = find(commands, event)
-      // An open overlay owns the keyboard, apart from the keys that toggle it.
-      if (!command || question || (overlay && command.id !== overlay)) return
+      if (!command || blocked(command.id)) return
       event.preventDefault()
       // A held key must not approve the next question too.
       if (event.repeat && command.id === 'approve') return
+      if (!event.repeat && twice(command.id, true)) return
       command.run()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [commands, overlay, question])
+  }, [commands, blocked, twice])
 
   const send = (): void => {
     if (state.status !== 'ready' || !draft.trim()) return
+    setOffer(null)
     setDraft('')
     setProblem(null)
     void api.prompt(draft)
@@ -180,16 +259,32 @@ export function App({ api }: { api: Api }) {
     { id: 'browse', title: 'Browse…', icon: LuFolderOpen, run: () => openWorkspace(api.browse()) },
   ]
 
+  const sidebarToggle = (
+    <button
+      ref={toggle} type="button" className="icon sidebar-toggle" aria-label="Toggle sidebar" aria-pressed={sidebar}
+      title={`Sidebar  ${label('mod+b')}`} onClick={() => { refocus.current = true; toggleSidebar() }}
+    >
+      <LuPanelLeft aria-hidden />
+    </button>
+  )
+
   return (
     <div className="app" data-sidebar={sidebar} data-info={info}>
       {sidebar && (
-        <Sidebar
-          app={app} now={now} onNew={() => void api.newThread()} onOpen={(id) => void api.openThread(id)}
-          onRemoveThread={askRemoveThread} onRemoveWorkspace={askRemoveWorkspace}
-        />
+        <>
+          <div className="pane" style={sidebarSize.style}>
+            <Sidebar
+              app={app} now={now} onNew={() => void api.newThread()} onOpen={(id) => void api.openThread(id)}
+              onRemoveThread={askRemoveThread} onRemoveWorkspace={askRemoveWorkspace}
+              onThreadMenu={(thread) => void api.threadMenu(thread.id)} toggle={sidebarToggle}
+            />
+          </div>
+          <Resizer pane="sidebar" size={sidebarSize} />
+        </>
       )}
       <main data-fresh={fresh || undefined}>
         <header>
+          {!sidebar && sidebarToggle}
           <div className="column">
             <h1>{threadTitle(state)}</h1>
             {waiting.length > 0 && (
@@ -198,10 +293,10 @@ export function App({ api }: { api: Api }) {
                 {waiting.length === 1 ? '1 thread needs' : `${waiting.length} threads need`} approval <LuArrowRight aria-hidden />
               </button>
             )}
-            <button className="icon" aria-label="Toggle info pane" aria-pressed={info} title={`Info  ${label('mod+j')}`} onClick={toggleInfo}>
-              <LuPanelRight aria-hidden />
-            </button>
           </div>
+          <button type="button" className="icon info-toggle" aria-label="Toggle info pane" aria-pressed={info} title={`Info  ${label('mod+j')}`} onClick={toggleInfo}>
+            <LuPanelRight aria-hidden />
+          </button>
         </header>
         <Thread
           key={active} state={state} agent={app.agent}
@@ -217,6 +312,14 @@ export function App({ api }: { api: Api }) {
               context={permission.plan ? `from ${AGENTS[app.agent]}` : `in ${workspace?.name ?? 'this folder'}`}
               onAnswer={(option) => void api.answer(permission.id, option)}
             />
+          </div>
+        )}
+        {app.deleted && offer?.id === app.deleted.id && (
+          <div className="column">
+            <div className="undo">
+              <span>Deleted “{app.deleted.title}”</span>
+              <button type="button" onClick={() => void api.restoreThread()}>Undo</button>
+            </div>
           </div>
         )}
         <form className="composer column" onSubmit={(e) => { e.preventDefault(); send() }}>
@@ -278,6 +381,9 @@ export function App({ api }: { api: Api }) {
         {fresh && <div className="below"><Recent app={app} now={now} onOpen={(id) => void api.openThread(id)} /></div>}
       </main>
       {info && (
+        <>
+          <Resizer pane="info" size={infoSize} />
+          <div className="pane" style={infoSize.style}>
         <aside className="info" aria-label="Info">
           <div className="drag" />
           <h3>Info</h3>
@@ -289,7 +395,10 @@ export function App({ api }: { api: Api }) {
             {state.modes.length > 0 && <><dt>{kind}</dt><dd>{state.modes.find((m) => m.id === state.mode)?.name.replace(/^Thinking: /, '') ?? 'None'}</dd></>}
           </dl>
         </aside>
+          </div>
+        </>
       )}
+      <p className="sr" aria-live="polite">{news}</p>
       {overlay === 'palette' && <Palette commands={commands.filter((c) => c.id !== 'palette')} onClose={() => setOverlay(null)} />}
       {question && <Confirm question={question} onClose={() => setQuestion(null)} />}
     </div>

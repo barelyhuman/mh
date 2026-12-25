@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import './dialog'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from '../../src/renderer/App'
@@ -31,16 +32,19 @@ const wrap = (thread: ThreadState, more: Partial<AppState> = {}): AppState => ({
 
 function setup(state: ThreadState, more?: Partial<AppState>) {
   let push: (s: AppState) => void = () => {}
+  let choose: (id: string, byKey: boolean) => void = () => {}
   const api: Api = {
     getState: vi.fn(async () => wrap(state, more)),
     onState: (listener) => { push = listener; return () => {} },
     openWorkspace: vi.fn(async (p) => (p === '/bad' ? 'No such folder: /bad' : null)), browse: vi.fn(async () => null),
     openThread: vi.fn(async () => {}), newThread: vi.fn(async () => {}),
     removeThread: vi.fn(async () => {}), removeWorkspace: vi.fn(async () => {}),
+    restoreThread: vi.fn(async () => {}), threadMenu: vi.fn(async () => {}),
+    onCommand: (listener) => { choose = listener; return () => {} },
     prompt: vi.fn(async () => {}), stop: vi.fn(async () => {}), answer: vi.fn(async () => {}), setMode: vi.fn(async () => {}), setOption: vi.fn(async (_kind, value) => (value === 'acme/broken' ? 'Could not switch: no key' : null)),
   }
   render(<App api={api} />)
-  return { api, push: (s: ThreadState, extra?: Partial<AppState>) => act(() => push(wrap(s, extra ?? more))) }
+  return { api, push: (s: ThreadState, extra?: Partial<AppState>) => act(() => push(wrap(s, extra ?? more))), menu: (id: string, byKey = false) => act(() => choose(id, byKey)) }
 }
 const settle = () => act(() => new Promise<void>((r) => setTimeout(r, 5)))
 // jsdom reports no platform, so mod is Ctrl here; the macOS rule is tested directly.
@@ -149,7 +153,7 @@ describe('sidebar and removal', () => {
     expect(screen.getByRole('img', { name: 'Running' })).toBeTruthy()
     expect(screen.getByRole('img', { name: 'Waiting for approval' })).toBeTruthy()
     expect(screen.getByLabelText('Sidebar').textContent).toContain('No threads yet')
-    fireEvent.click(screen.getByRole('button', { name: /^Building/ }))
+    fireEvent.click(within(screen.getByLabelText('Sidebar')).getByRole('button', { name: (n) => n.includes('Building') && !n.startsWith('Delete') }))
     expect(api.openThread).toHaveBeenCalledWith('t2')
   })
 
@@ -169,7 +173,8 @@ describe('sidebar and removal', () => {
     expect(document.activeElement?.textContent).toBe('Cancel')
     key('b')
     expect(screen.getByLabelText('Sidebar')).toBeTruthy()
-    fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+    // How a native dialog reports Escape.
+    fireEvent(dialog, new Event('cancel', { cancelable: true }))
     expect(screen.queryByRole('alertdialog')).toBeNull()
     expect(api.removeThread).not.toHaveBeenCalled()
     expect(dialog).toBeTruthy()
@@ -185,7 +190,7 @@ describe('sidebar and removal', () => {
     expect(screen.queryByLabelText('Remove workspace home')).toBeNull()
     fireEvent.click(screen.getByLabelText('Remove workspace demo'))
     expect(screen.getByRole('alertdialog').textContent).toContain('Its thread will be deleted. Files in /work/demo are not touched.')
-    fireEvent.mouseDown(document.querySelector('.scrim')!)
+    fireEvent.mouseDown(screen.getByRole('alertdialog'))
     key('k'); fireEvent.click(screen.getByRole('option', { name: 'Remove workspace' })); await settle()
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
     expect(api.removeWorkspace).toHaveBeenCalledWith('/work/demo')
@@ -683,7 +688,11 @@ describe('approval', () => {
   })
 
   it('does nothing with mod+enter from the prompt', async () => {
-    const { api } = setup(asking); await settle()
+    const { api, push } = setup(ready); await settle()
+    fireEvent.change(prompt(), { target: { value: 'next' } })
+    press()
+    expect(api.prompt).not.toHaveBeenCalled()
+    push(asking)
     prompt().focus()
     press()
     expect(api.answer).not.toHaveBeenCalled()
@@ -749,4 +758,209 @@ describe('permission detail', () => {
     push(asking(Array.from({ length: 14 }, (_, i) => `echo ${i}`).join('\n')))
     expect(screen.getByText('14 lines. Scroll to read all of them.')).toBeTruthy()
   })
+})
+
+describe('a card that appears while you are busy', () => {
+  const ask = (options = [{ id: 'yes', name: 'Allow once', kind: 'allow_once' }, { id: 'no', name: 'Reject', kind: 'reject_once' }]): ThreadState =>
+    ({ ...ready, status: 'running', permissions: [{ id: '1', title: 'Run this command?', detail: 'ls', plan: null, options }] })
+
+  it('leaves the keyboard with someone who is writing', async () => {
+    const { push } = setup({ ...ready, status: 'running' }); await settle()
+    prompt().focus()
+    fireEvent.change(prompt(), { target: { value: 'half a thought' } })
+    push(ask())
+    expect(document.activeElement).toBe(prompt())
+  })
+
+  it('leaves the keyboard in an open popover', async () => {
+    const { push } = setup(picking); await settle()
+    key('k')
+    push(ask())
+    expect(document.activeElement).toBe(screen.getByRole('combobox', { name: 'Command' }))
+  })
+
+  it('gives mod+enter to nothing when more than one choice would approve', async () => {
+    const two = [{ id: 'always', name: 'Always allow', kind: 'allow_once' }, { id: 'once', name: 'Allow once', kind: 'allow_once' }, { id: 'no', name: 'Deny', kind: 'reject_once' }]
+    const { api } = setup(ask(two)); await settle()
+    fireEvent.keyDown(document.activeElement!, { key: 'Enter', ctrlKey: true })
+    expect(api.answer).not.toHaveBeenCalled()
+    expect(screen.getByRole('group', { name: 'Permission request' }).querySelector('kbd')).toBeNull()
+  })
+
+  it('says when a plan or command is cut off', async () => {
+    const tall = vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(500)
+    setup({ ...ask(), permissions: [{ id: '2', title: 'Approve this plan?', detail: null, plan: 'long', options: [] }] }); await settle()
+    expect(screen.getByText('Scroll to read all of it.')).toBeTruthy()
+    tall.mockRestore()
+  })
+})
+
+describe('what a screen reader hears', () => {
+  const news = () => document.querySelector('[aria-live]')!.textContent
+
+  it('announces approval, the end of a turn and failures, not replies or thread switches', async () => {
+    const { push } = setup(ready); await settle()
+    expect(news()).toBe('')
+    push({ ...ready, status: 'running' })
+    push({ ...ready, status: 'running', items: [{ kind: 'agent', id: '1', text: 'secret reply' }] })
+    expect(news()).toBe('')
+    push({ ...ready, status: 'running', permissions: [{ id: '9', title: 'Run this command?', detail: 'ls', plan: null, options: [] }] })
+    expect(news()).toBe('Approval needed: Run this command? ls')
+    push({ ...ready, status: 'running' })
+    expect(news()).toBe('')
+    const twin = (id: string): ThreadState => ({ ...ready, status: 'running', permissions: [{ id, title: 'Run this command?', detail: 'ls', plan: null, options: [] }] })
+    push(twin('10'))
+    const first = news()
+    push(twin('11'))
+    expect(news()).not.toBe(first)
+    push({ ...ready, status: 'running' })
+    push(ready)
+    expect(news()).toBe('pi finished.')
+    push({ ...ready, status: 'running' })
+    push({ ...ready, items: [{ kind: 'notice', id: '2', text: 'Stopped.' }] })
+    expect(news()).toBe('The turn ended early. See the last message.')
+    push({ ...ready, status: 'error', error: 'x' })
+    expect(news()).toBe('The agent stopped with an error.')
+    push({ ...ready, status: 'running' }, { activeId: 'other' })
+    expect(news()).toBe('')
+  })
+})
+
+describe('menus', () => {
+  it('runs the same commands as the keyboard', async () => {
+    const { api, menu } = setup(ready); await settle()
+    menu('sidebar')
+    expect(screen.getByLabelText('Sidebar')).toBeTruthy()
+    menu('thread.new')
+    expect(api.newThread).toHaveBeenCalled()
+    menu('stop')
+    expect(api.stop).not.toHaveBeenCalled()
+  })
+
+  it('does nothing behind a dialog', async () => {
+    const { api, menu } = setup(ready); await settle()
+    menu('thread.delete')
+    expect(screen.getByRole('alertdialog')).toBeTruthy()
+    menu('thread.new')
+    menu('thread.delete:t1')
+    expect(api.newThread).not.toHaveBeenCalled()
+  })
+
+  it('opens or deletes the row that was right-clicked, asking first', async () => {
+    const { api, menu } = setup(ready); await settle()
+    menu('sidebar')
+    fireEvent.contextMenu(within(screen.getByLabelText('Sidebar')).getByRole('button', { name: (n) => n.startsWith('Fix it') }))
+    expect(api.threadMenu).toHaveBeenCalledWith('t1')
+    menu('thread.open:t1')
+    expect(api.openThread).toHaveBeenCalledWith('t1')
+    menu('thread.delete:gone')
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    menu('thread.delete:t1')
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    expect(api.removeThread).toHaveBeenCalledWith('t1')
+  })
+
+  it('runs a shortcut once, whichever of the page and the menu hears it first', async () => {
+    const { menu } = setup(ready); await settle()
+    const open = () => screen.queryByLabelText('Sidebar') !== null
+    key('b'); menu('sidebar', true)
+    expect(open()).toBe(true)
+    await act(() => new Promise<void>((r) => setTimeout(r, 300)))
+    menu('sidebar', true); key('b')
+    expect(open()).toBe(false)
+    // The pointer is not a shortcut, and a repeat of the same source is meant.
+    menu('sidebar'); key('b')
+    expect(open()).toBe(false)
+  })
+
+  it('offers to undo a delete for a while, and keeps it in the menu after', async () => {
+    const gone = { id: 'x', title: 'Old notes' }
+    const { api, push, menu } = setup(ready, { deleted: gone }); await settle()
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    push(ready, { deleted: gone, activeId: 'another' })
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
+    menu('thread.restore')
+    expect(api.restoreThread).toHaveBeenCalledTimes(2)
+  })
+
+  it('takes the offer away on a send and after ten seconds', async () => {
+    vi.useFakeTimers()
+    const { push } = setup(ready, { deleted: { id: 'a', title: 'A' } })
+    await act(() => vi.advanceTimersByTimeAsync(5))
+    fireEvent.change(prompt(), { target: { value: 'go' } })
+    fireEvent.keyDown(prompt(), { key: 'Enter' })
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
+    push(ready, { deleted: { id: 'b', title: 'B' } })
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeTruthy()
+    await act(() => vi.advanceTimersByTimeAsync(10_000))
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
+    vi.useRealTimers()
+  })
+})
+
+describe('dialog and panes', () => {
+  it('closes on Escape or a click outside, not on a click inside', async () => {
+    const { menu } = setup(ready); await settle()
+    menu('thread.delete')
+    fireEvent.mouseDown(screen.getByRole('heading', { name: 'Delete thread?' }))
+    expect(screen.getByRole('alertdialog')).toBeTruthy()
+    fireEvent(screen.getByRole('alertdialog'), new Event('cancel', { cancelable: true }))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    menu('thread.delete')
+    fireEvent.mouseDown(screen.getByRole('alertdialog'))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+  })
+
+  it('keeps the keyboard on the sidebar button as it moves', async () => {
+    setup(ready); await settle()
+    const button = () => screen.getByRole('button', { name: 'Toggle sidebar' })
+    button().focus()
+    fireEvent.click(button())
+    expect(screen.getByLabelText('Sidebar')).toBeTruthy()
+    expect(document.activeElement).toBe(button())
+  })
+
+  it('resizes a pane from the keyboard, within limits, and remembers it', async () => {
+    const { menu } = setup(ready); await settle()
+    menu('sidebar'); menu('info')
+    const [left, right] = screen.getAllByRole('separator')
+    const width = (s: HTMLElement) => s.getAttribute('aria-valuenow')
+    fireEvent.keyDown(left!, { key: 'ArrowRight' })
+    expect(width(left!)).toBe('232')
+    fireEvent.keyDown(left!, { key: 'End' })
+    expect(width(left!)).toBe('320')
+    fireEvent.keyDown(right!, { key: 'ArrowLeft' })
+    expect(width(right!)).toBe('248')
+    fireEvent.keyDown(right!, { key: 'Home' })
+    expect(width(right!)).toBe('200')
+    fireEvent.keyDown(right!, { key: 'a' })
+    expect(localStorage.getItem('sidebar.width')).toBe('320')
+    fireEvent.doubleClick(left!)
+    expect(width(left!)).toBe('216')
+  })
+
+  it('resizes a pane by dragging', async () => {
+    const { menu } = setup(ready); await settle()
+    menu('sidebar')
+    const handle = screen.getByRole('separator')
+    handle.setPointerCapture = vi.fn()
+    Object.defineProperty(handle.previousElementSibling!, 'offsetWidth', { value: 216 })
+    const at = (type: string, x: number) => fireEvent(handle, new MouseEvent(type, { clientX: x, bubbles: true }))
+    at('pointerdown', 100); at('pointermove', 150)
+    expect(handle.getAttribute('aria-valuenow')).toBe('266')
+    at('lostpointercapture', 150); at('pointermove', 400)
+    expect(handle.getAttribute('aria-valuenow')).toBe('266')
+  })
+})
+
+it('links the command field to the highlighted entry', async () => {
+  setup(ready); await settle()
+  key('k')
+  const field = screen.getByRole('combobox', { name: 'Command' })
+  const selected = () => document.getElementById(field.getAttribute('aria-activedescendant')!)!
+  expect(selected().getAttribute('aria-selected')).toBe('true')
+  fireEvent.keyDown(field, { key: 'ArrowDown' })
+  expect(selected().textContent).toContain('Choose model')
+  fireEvent.change(field, { target: { value: 'zzz' } })
+  expect(field.hasAttribute('aria-activedescendant')).toBe(false)
 })

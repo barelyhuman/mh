@@ -23,6 +23,9 @@ export function Palette({ commands, onClose, label: name = 'Commands', placehold
   const box = useRef<HTMLDivElement>(null)
   const place = usePlacement(box, '.workspace', above === true)
   const results = [...search(commands, query), ...(extra?.(query) ?? [])]
+  const current = useRef<HTMLLIElement>(null)
+  // Braces matter: scrollIntoView returns a promise here, which React would take for a cleanup.
+  useEffect(() => { current.current?.scrollIntoView?.({ block: 'nearest' }) }, [index, results.length])
 
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null
@@ -43,6 +46,7 @@ export function Palette({ commands, onClose, label: name = 'Commands', placehold
         <LuSearch aria-hidden />
         <input
           ref={input} value={query} placeholder={placeholder} aria-label={above ? name : 'Command'}
+          role="combobox" aria-expanded aria-controls="entries" aria-activedescendant={results[index] ? `entry-${index}` : undefined}
           onChange={(e) => { setQuery(e.target.value); setIndex(0) }}
           onKeyDown={(e) => {
             if (e.key === 'ArrowDown') { e.preventDefault(); setIndex((i) => Math.min(i + 1, results.length - 1)) }
@@ -52,11 +56,11 @@ export function Palette({ commands, onClose, label: name = 'Commands', placehold
           }}
         />
         </div>
-        <ul role="listbox">
+        <ul id="entries" role="listbox" aria-label={name}>
           {results.map((c, i) => (
             <Fragment key={c.id}>
               {c.group && c.group !== results[i - 1]?.group && <li role="presentation" className="group">{c.group}</li>}
-              <li role="option" aria-selected={i === index} aria-current={c.current || undefined} onMouseEnter={() => setIndex(i)} onClick={() => run(c)}>
+              <li role="option" id={`entry-${i}`} ref={i === index ? current : undefined} aria-selected={i === index} aria-current={c.current || undefined} onMouseMove={() => setIndex(i)} onClick={() => run(c)}>
                 {c.icon && <c.icon aria-hidden />}
                 <span>{c.title}</span>
                 {c.hint && <small className="hint">{c.hint}</small>}
@@ -65,7 +69,7 @@ export function Palette({ commands, onClose, label: name = 'Commands', placehold
               </li>
             </Fragment>
           ))}
-          {results.length === 0 && <li className="empty">No commands</li>}
+          {results.length === 0 && <li role="presentation" className="empty">No commands</li>}
         </ul>
       </div>
   )

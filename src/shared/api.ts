@@ -9,6 +9,11 @@ export interface Api {
   openThread(id: string): Promise<void>
   newThread(agent?: AgentName): Promise<void>
   removeThread(id: string): Promise<void>
+  restoreThread(): Promise<void>
+  /** Opens the right-click menu of a thread; what is chosen arrives as a command. */
+  threadMenu(id: string): Promise<void>
+  /** Commands chosen from a native menu. */
+  onCommand(listener: (id: string, byKey: boolean) => void): () => void
   removeWorkspace(path: string): Promise<void>
   prompt(text: string): Promise<void>
   stop(): Promise<void>

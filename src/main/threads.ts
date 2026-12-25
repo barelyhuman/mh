@@ -5,7 +5,7 @@ import { basename, join, resolve } from 'node:path'
 import { DEFAULT_AGENT, initialState, threadTitle, type AgentName, type AppState, type OptionKind, type ThreadState, type WorkspaceInfo } from '../shared/thread'
 import type { AgentCommands } from './agent'
 import { Session } from './session'
-import type { Store } from './store'
+import type { RemovedThread, Store } from './store'
 
 interface Live { session: Session; workspace: string; agent: AgentName; status: ThreadState['status'] }
 
@@ -13,6 +13,8 @@ interface Live { session: Session; workspace: string; agent: AgentName; status: 
 export class Threads {
   private live = new Map<string, Live>()
   private activeId: string | null = null
+  /** The last thread deleted, until another is or it is restored. */
+  private removed: { title: string; thread: RemovedThread } | null = null
   readonly home: string
 
   constructor(private store: Store, private commands: AgentCommands, root: string, private onChange: () => void) {
@@ -43,7 +45,7 @@ export class Threads {
       }),
     }))
     const agent = this.current?.agent ?? DEFAULT_AGENT
-    return { workspaces, activeId: this.activeId, agent, recent: this.store.recent(agent), thread: this.active?.state ?? initialState }
+    return { workspaces, activeId: this.activeId, agent, recent: this.store.recent(agent), thread: this.active?.state ?? initialState, deleted: this.removed && { id: String(this.removed.thread.row['id']), title: this.removed.title } }
   }
 
   async newThread(agent: AgentName = DEFAULT_AGENT): Promise<void> {
@@ -113,12 +115,27 @@ export class Threads {
   async removeThread(id: string): Promise<void> {
     const workspace = this.live.get(id)?.workspace ?? this.store.load(id)?.workspace
     const wasActive = id === this.activeId
+    // A running turn is only saved at its ends; keep what there is, in case of an undo.
+    const entry = this.live.get(id)
+    if (entry) this.persist(id, entry, false)
     this.drop(id)
-    this.store.removeThread(id)
+    const thread = this.store.removeThread(id)
+    if (thread) this.removed = { title: String(thread.row['title']), thread }
     if (wasActive) {
       this.activeId = null
       await this.showLatest(workspace ?? this.home)
     } else this.onChange()
+  }
+
+  async restoreThread(): Promise<void> {
+    if (!this.removed) return
+    const { thread } = this.removed
+    this.removed = null
+    // Its workspace may have been removed since.
+    this.store.useWorkspace(String(thread.row['workspace']))
+    this.store.restoreThread(thread)
+    await this.openThread(String(thread.row['id']))
+    this.onChange()
   }
 
   /** Forgets the workspace and its threads. Files in the folder are not touched. */

@@ -8,6 +8,7 @@ All colours are variables in `styles.css`, each with a light and a dark value. D
 - Surfaces: `bg`, `side` (sidebar), `card`, `hover`, `select`.
 - Text: `text`, `grey` (secondary), `off` (disabled only).
 - Lines: `line` is faint; `strong` marks popovers and whatever waits for you.
+- `dim` darkens the window behind a dialog.
 - Colour only where it means something, always with a word or a sign beside it: `plus`/`minus` (line counts, failure), `attn` (waiting for you), `link` (real links only).
 
 ## Shape and type
@@ -44,6 +45,7 @@ One family: **Lucide**, imported from [`react-icons/lu`](https://react-icons.git
 | Failed | `LuCircleX` |
 | New thread | `LuPlus` |
 | Show or hide the info pane | `LuPanelRight` |
+| Show or hide the sidebar | `LuPanelLeft` |
 | Go to | `LuArrowRight` |
 
 ## Composer
@@ -60,6 +62,7 @@ One text field, two shapes:
 - One popover for who answers: agent tabs, search, models, thinking level. Permission modes stay outside it.
 - The list has a set height, so the search field never moves while typing.
 - Recent (the last three picked) comes first, then one group per provider. No model is listed twice; searching shows one flat list.
+- Ollama models go by their id, with Ollama's description beside it.
 - The agent can be changed until the first prompt. After that the other one reads "New thread with …", because a thread keeps its agent.
 - The thinking label has its own line: agents offer up to six levels, which must fit in one row.
 - Text on a highlighted row uses the text colour; grey on the highlight is too faint.
@@ -73,8 +76,28 @@ One text field, two shapes:
 - The title is a short question: "Run this command?", "Write this file?".
 - What it is about goes under it, verbatim, in a monospaced box that scrolls. Never shortened.
 - Over 8 lines, say how many there are: macOS hides scrollbars.
-- Rejecting comes first and has focus, so a stray Enter never approves.
-- `⌘↵` allows once, only from inside the card, never "always", never on a held key.
+- Rejecting comes first and normally has focus, so a stray Enter never approves.
+- `⌘↵` allows once, only from inside the card, only when exactly one choice means "once", never on a held key.
+- A card never takes focus from someone writing or from an open popover.
+- It says "Scroll to read all" whenever the plan or command is cut off.
+
+## Panes and title bar
+- The sidebar button sits beside the window's own buttons, open or closed. The info button is at the right end of the header, at the info pane's edge when that is open. The window's buttons, both pane buttons and the title share one centre line.
+- Panes are resized by their edge: drag, arrow keys, Home and End; double-click to reset. They give way before the conversation drops under 360.
+
+## Menus, dialogs and undo
+- Every command is in the menu bar or ⌘K. Menu titles use title case; everything in the window is sentence case.
+- The menu never offers approval. Stop is `⌘.` there, never Escape.
+- Dialogs are native `<dialog>`s: focus cannot leave them. Cancel has focus; the destructive button has `minus` text and a `strong` border.
+- A dialog sits in the middle of the window, over everything else dimmed (`dim`), as a macOS alert does.
+- Deleting a thread can be undone until the next delete.
+- Right-click offers what the main interface already does: text editing, Copy Link, open or delete a thread.
+
+## Accessibility
+- A hidden live region says when a turn ends, fails or needs approval. It never repeats replies.
+- A list driven from a text field points at its row with `aria-activedescendant`.
+- Increase Contrast darkens lines and secondary text (`prefers-contrast: more`).
+- The focus ring is grey on purpose, not the system accent.
 
 ## Apple HIG
 Check new UI against the macOS guidance: text at least 10pt, controls at least 20×20pt (28×28pt by default), readable contrast in light and dark, everything reachable from the keyboard, and no two menu entries that do the same thing.

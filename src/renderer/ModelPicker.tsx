@@ -116,7 +116,7 @@ export function ModelPicker({ agent, state, recent, onAgent, onChoose, onClose, 
         <div className="tabs" role="tablist" aria-label="Agent">
           {(Object.keys(AGENTS) as AgentName[]).map((name) => (
             <button
-              type="button" key={name} tabIndex={name === agent ? 0 : -1} onClick={() => { if (name !== agent) onAgent(name) }}
+              type="button" key={name} id={`agent-${name}`} tabIndex={name === agent ? 0 : -1} onClick={() => { if (name !== agent) onAgent(name) }}
               // Once the thread is used, the other agent is an action, not a tab.
               {...(untouched || name === agent ? { role: 'tab', 'aria-selected': name === agent } : {})}
             >
@@ -134,6 +134,7 @@ export function ModelPicker({ agent, state, recent, onAgent, onChoose, onClose, 
           {query && <button type="button" className="clear" aria-label="Clear search" tabIndex={-1} onClick={clear}><LuX aria-hidden /></button>}
         </div>
         {state.status === 'running' && <p className="wait">Wait for the turn to finish to switch.</p>}
+        <div className="panel" role="tabpanel" aria-labelledby={`agent-${agent}`}>
         <ul id="models" role="listbox" aria-label="Models">
           {!empty && rows.map(({ group, choice }, i) => (
             <Fragment key={choice.value}>
@@ -145,7 +146,7 @@ export function ModelPicker({ agent, state, recent, onAgent, onChoose, onClose, 
                 onMouseMove={() => setMoved(i)} onClick={() => choose(choice)}
               >
                 <span className="name">{choice.name}</span>
-                <small>{group === 'Recent' || group === 'Results' ? choice.provider ?? choice.detail : choice.provider ? '' : choice.detail}</small>
+                <small>{group === 'Recent' || group === 'Results' ? [choice.provider, choice.detail].filter(Boolean).join(' · ') : choice.detail}</small>
                 {choice.value === model?.current && <LuCheck aria-hidden />}
               </li>
             </Fragment>
@@ -157,6 +158,7 @@ export function ModelPicker({ agent, state, recent, onAgent, onChoose, onClose, 
             </li>
           )}
         </ul>
+        </div>
         {thinking && state.status !== 'starting' && (
           <div className="thinking" role="radiogroup" aria-label="Thinking">
             <span aria-hidden>Thinking</span>

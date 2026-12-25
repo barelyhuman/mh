@@ -1,6 +1,7 @@
 {
-  "name": "plan-flow",
+  "name": "plan-flow-ui",
   "version": "0.1.0",
+  "description": "A tiny coding harness that grows by adding: Cursor's prompt, plan, run, review loop on any agent that speaks ACP, in one small macOS app.",
   "private": true,
   "type": "module",
   "main": "out/main/index.js",

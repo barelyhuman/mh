@@ -1,10 +1,12 @@
 import { mkdirSync, renameSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
+import { DatabaseSync, type SQLOutputValue } from 'node:sqlite'
 import type { AgentName, Chosen, Item, OptionKind } from '../shared/thread'
 
 export interface StoredThread { id: string; workspace: string; agent: AgentName; title: string; sessionId: string; items: Item[]; chosen?: Chosen }
 export interface StoredWorkspace { path: string; threads: { id: string; title: string; agent: AgentName; used: number; updated?: number }[] }
+
+export interface RemovedThread { row: Record<string, SQLOutputValue>; items: Record<string, SQLOutputValue>[] }
 
 const VERSION = 4
 const SCHEMA = `
@@ -148,8 +150,24 @@ export class Store {
     this.db.prepare('INSERT INTO preferences (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, stored)
   }
 
-  removeThread(id: string): void {
+  /** Returns what was removed, so that it can be put back exactly. */
+  removeThread(id: string): RemovedThread | null {
+    const row = this.db.prepare('SELECT * FROM threads WHERE id = ?').get(id)
+    if (!row) return null
+    const items = this.db.prepare('SELECT * FROM items WHERE thread_id = ?').all(id)
     this.db.prepare('DELETE FROM threads WHERE id = ?').run(id)
+    return { row, items }
+  }
+
+  restoreThread({ row, items }: RemovedThread): void {
+    const insert = (table: string, values: Record<string, SQLOutputValue>): void => {
+      const names = Object.keys(values)
+      this.db.prepare(`INSERT INTO ${table} (${names.join(', ')}) VALUES (${names.map(() => '?').join(', ')})`).run(...Object.values(values))
+    }
+    this.transaction(() => {
+      insert('threads', row)
+      for (const item of items) insert('items', item)
+    })
   }
 
   removeWorkspace(path: string): void {

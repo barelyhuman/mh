@@ -21,6 +21,13 @@ function choice(value: string, name: string, detail: string | null, category: st
   const slash = value.indexOf('/')
   if (slash < 1) return { value, name, provider: null, detail }
   const provider = value.slice(0, slash)
+  // Ollama's extension describes a model where its name belongs ("Cloud · Vision"): the id is the name.
+  if (provider === 'ollama') {
+    // "cloud/" says where it runs, which the description already does.
+    const id = value.slice(slash + 1).replace(/^cloud\//, '')
+    const about = name.startsWith('ollama/') ? name.slice(provider.length + 1) : null
+    return { value, name: id, provider, detail: about ?? detail }
+  }
   const short = name.startsWith(`${provider}/`) ? name.slice(provider.length + 1)
     : name.endsWith(` (${provider})`) ? name.slice(0, -provider.length - 3) : name
   return { value, name: short, provider, detail }
