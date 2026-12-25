@@ -12,7 +12,7 @@ const ready = (page: Page) => expect(page.getByText('What should we work on?')).
 const idle = (page: Page) => expect(page.getByRole('button', { name: /^Send/ })).toBeVisible()
 async function switchTo(page: Page, path: string) {
   await page.keyboard.press('Meta+o')
-  await page.getByRole('textbox', { name: 'Workspaces' }).fill(path)
+  await page.getByRole('combobox', { name: 'Workspaces' }).fill(path)
   await page.keyboard.press('Enter')
   // Typing before the switch lands would go to the previous thread's draft.
   if (!path.startsWith('/no/')) await expect(page.getByLabel('Workspace', { exact: true })).toHaveText(path.split('/').at(-1)!)
@@ -310,6 +310,21 @@ for (const scheme of ['light', 'dark'] as const) {
   })
 }
 
+test('screen: Ollama models go by their names', async () => {
+  const { page } = await start({ env: { FAKE_OLLAMA: '1' } })
+  await ready(page)
+  await page.getByRole('button', { name: 'Model' }).click()
+  const search = page.getByRole('combobox', { name: 'Search models' })
+  await expect(page.getByRole('option', { name: /^glm-5\.3:cloud/ })).toContainText('Cloud via server · Vision')
+  await search.fill('gemma4')
+  await expect(page.getByRole('listbox').getByRole('option')).toHaveText(['gemma4:31bollama · local · Vision', 'gemma4:31bollama · Cloud · Vision'])
+  await search.fill('vision')
+  const option = page.getByRole('option', { name: /deepseek-v4\.1-flash:1214/ })
+  // The name is whole; only what is said about it may be cut short.
+  expect(await option.locator('.name').evaluate((n) => n.scrollWidth <= n.clientWidth)).toBe(true)
+  await shot(page, 'picker-ollama')
+})
+
 test('the picker fits and keeps the keyboard in the smallest window with a long draft', async () => {
   const { app, page } = await start()
   await ready(page)
@@ -402,6 +417,8 @@ test('opening panes moves nothing vertically', async () => {
   await ready(page)
   await send(page, 'hello')
   await expect(page.locator('.agent')).toBeVisible()
+  // "Working…" going away moves the conversation, which is not what this is about.
+  await idle(page)
   const tops = () => page.evaluate(() => ['header', '.thread', '.user', '.composer'].map((s) => document.querySelector(s)!.getBoundingClientRect().top))
   const before = await tops()
   await page.keyboard.press('Meta+b')
@@ -451,7 +468,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.keyboard.press('Meta+j')
 
     await page.keyboard.press('Meta+k')
-    await page.getByRole('textbox', { name: 'Command' }).fill('new thread')
+    await page.getByRole('combobox', { name: 'Command' }).fill('new thread')
     await shot(page, `${scheme}-agent-commands`)
     await page.keyboard.press('Escape')
 
@@ -627,3 +644,173 @@ test('a row’s action never covers its title', async () => {
   await row.focus()
   await shot(page, 'row-focus-long-title')
 })
+
+test('mod+enter approves from the focused Reject button', async () => {
+  const { page, folder } = await start()
+  await ready(page)
+  await send(page, 'write the note')
+  await expect(page.getByRole('button', { name: 'Reject' })).toBeFocused()
+  await page.keyboard.press('Meta+Enter')
+  await idle(page)
+  expect(readFileSync(join(folder, 'note.txt'), 'utf8')).toBeTruthy()
+})
+
+test('the delete dialog keeps the keyboard, closes on Escape, and a delete can be undone', async () => {
+  const { page } = await start()
+  await ready(page)
+  await send(page, 'hello')
+  await idle(page)
+  await page.getByRole('button', { name: 'Toggle sidebar' }).click()
+  const sidebar = page.getByLabel('Sidebar')
+  await sidebar.getByRole('button', { name: 'Delete thread hello' }).click()
+  const dialog = page.getByRole('alertdialog')
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused()
+  await shot(page, 'delete-dialog')
+  for (let i = 0; i < 4; i++) {
+    await page.keyboard.press('Tab')
+    expect(await page.evaluate(() => document.activeElement === document.body || document.activeElement!.closest('dialog') !== null)).toBe(true)
+  }
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  await sidebar.getByRole('button', { name: 'Delete thread hello' }).click()
+  await dialog.getByRole('button', { name: 'Delete' }).click()
+  await expect(sidebar.getByRole('button', { name: /^hello/ })).toBeHidden()
+  await shot(page, 'deleted-with-undo')
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await expect(sidebar.getByRole('button', { name: /^hello/ })).toBeVisible()
+  await expect(page.getByText('You said: hello')).toBeVisible()
+})
+
+test('a dialog is in the middle of the window, with the rest dimmed', async () => {
+  running = await launch()
+  const { app, page } = running
+  await ready(page)
+  await send(page, 'hello')
+  await idle(page)
+  await page.keyboard.press('Meta+b')
+  await page.getByRole('button', { name: /^Delete thread/ }).click()
+  const dialog = page.getByRole('alertdialog', { name: 'Delete thread?' })
+  for (const [width, height] of [[1100, 720], [820, 480]] as const) {
+    await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]!.setSize(size[0]!, size[1]!), [width, height])
+    await expect.poll(() => page.evaluate(() => innerWidth)).toBe(width)
+    const box = (await dialog.boundingBox())!
+    const view = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }))
+    expect(box.x + box.width / 2).toBeCloseTo(view.width / 2, 0)
+    expect(box.y + box.height / 2).toBeCloseTo(view.height / 2, 0)
+  }
+  expect(await dialog.evaluate((d) => getComputedStyle(d, '::backdrop').backgroundColor)).toBe('rgba(0, 0, 0, 0.25)')
+})
+
+test('the menu bar and row menus run the app’s commands', async () => {
+  const { app, page } = await start()
+  await ready(page)
+  const click = (id: string) => app.evaluate(({ Menu }, at) => Menu.getApplicationMenu()!.getMenuItemById(at)!.click(), id)
+  const isEnabled = (id: string) => app.evaluate(({ Menu }, at) => Menu.getApplicationMenu()!.getMenuItemById(at)!.enabled, id)
+  await click('sidebar')
+  await expect(page.getByRole('complementary', { name: 'Sidebar' })).toBeVisible()
+  await click('sidebar')
+  await expect(page.getByRole('complementary', { name: 'Sidebar' })).toBeHidden()
+  await expect.poll(() => isEnabled('stop')).toBe(false)
+  await send(page, 'hello')
+  await idle(page)
+  await expect.poll(() => isEnabled('thread.delete')).toBe(true)
+  await click('sidebar')
+  // Capture the row menu in place of showing it on the real screen.
+  await app.evaluate(({ Menu }) => {
+    Menu.prototype.popup = function (this: Electron.Menu) { (globalThis as unknown as { popped: Electron.Menu }).popped = this }
+  })
+  await page.getByLabel('Sidebar').getByRole('button', { name: /^hello/ }).click({ button: 'right' })
+  await expect.poll(() => app.evaluate(() => (globalThis as unknown as { popped?: Electron.Menu }).popped?.items.map((i) => i.label).filter(Boolean))).toEqual(['Open Thread', 'Delete Thread…'])
+  await app.evaluate(() => (globalThis as unknown as { popped: Electron.Menu }).popped.getMenuItemById('row.delete')!.click())
+  await expect(page.getByRole('alertdialog')).toBeVisible()
+})
+
+test('the sidebar button clears the window buttons and the title', async () => {
+  const { app, page } = await start()
+  await ready(page)
+  const toggle = page.getByRole('button', { name: 'Toggle sidebar' })
+  for (const info of [false, true]) {
+    if (info) await page.keyboard.press('Meta+j')
+    for (const width of [820, 950, 1100]) {
+      await app.evaluate(({ BrowserWindow }, w) => BrowserWindow.getAllWindows()[0]!.setSize(w, 600), width)
+      await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(width)
+      const button = (await toggle.boundingBox())!
+      expect(button.x).toBeGreaterThanOrEqual(78)
+      expect((await page.getByRole('heading', { level: 1 }).boundingBox())!.x).toBeGreaterThanOrEqual(button.x + button.width)
+    }
+  }
+})
+
+test('the pane buttons keep their places as panes open and close', async () => {
+  running = await launch()
+  const { app, page } = running
+  const box = async (name: string) => (await page.getByRole('button', { name }).boundingBox())!
+  for (const [width, height] of [[1400, 800], [820, 480]] as const) {
+    await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0]!.setSize(size[0]!, size[1]!), [width, height])
+    await expect.poll(() => page.evaluate(() => innerWidth)).toBe(width)
+    for (const key of ['Meta+b', 'Meta+j', 'Meta+b', 'Meta+j']) {
+      await page.keyboard.press(key)
+      const main = (await page.locator('main').boundingBox())!
+      const info = await box('Toggle info pane')
+      expect(main.x + main.width - (info.x + info.width)).toBeCloseTo(10, 0)
+      const sidebar = await box('Toggle sidebar')
+      for (const button of [info, sidebar]) expect(button.y + button.height / 2).toBeCloseTo(24, 0)
+      const title = (await page.getByRole('heading', { level: 1 }).boundingBox())!
+      expect(title.x + title.width).toBeLessThanOrEqual(info.x)
+    }
+  }
+})
+
+test('both panes at their widest still leave room to work, and are remembered', async () => {
+  const { app, page } = await start()
+  await ready(page)
+  await page.keyboard.press('Meta+b')
+  await page.keyboard.press('Meta+j')
+  for (const name of ['Resize sidebar', 'Resize info pane']) {
+    await page.getByRole('separator', { name }).focus()
+    await page.keyboard.press('End')
+  }
+  await shot(page, 'panes-widest')
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(820, 480))
+  await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(820)
+  expect((await page.locator('main').boundingBox())!.width).toBeGreaterThanOrEqual(360)
+  await expect(page.getByRole('button', { name: 'Send' })).toBeInViewport({ ratio: 1 })
+  await shot(page, 'panes-widest-small')
+  await page.reload()
+  await expect(page.getByRole('separator', { name: 'Resize sidebar' })).toHaveAttribute('aria-valuenow', '320')
+})
+
+test('a long command and a long draft in the smallest window still leave Allow clickable', async () => {
+  const { app, page } = await start()
+  await ready(page)
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(820, 480))
+  await send(page, 'script')
+  const card = page.getByRole('group', { name: 'Permission request' })
+  await expect(card).toBeVisible()
+  await page.getByLabel('Prompt').fill(Array.from({ length: 10 }, (_, i) => `line ${i + 1}`).join('\n'))
+  await expect(card.getByText(/Scroll to read all/)).toBeVisible()
+  await shot(page, 'approval-long-draft')
+  // A real click fails if anything lies over the button.
+  await card.getByRole('button', { name: /^(Allow|Yes)/ }).click({ timeout: 3000 })
+  await expect(card).toBeHidden()
+})
+
+test('a long plan says there is more to read', async () => {
+  const { page } = await start()
+  await ready(page)
+  await send(page, 'longplan')
+  await expect(page.getByText('Scroll to read all of it.')).toBeVisible()
+  await shot(page, 'long-plan')
+})
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`screen: increased contrast, ${scheme}`, async () => {
+    const { page } = await start({ scheme })
+    await ready(page)
+    await page.emulateMedia({ colorScheme: scheme, contrast: 'more' })
+    await send(page, 'hello')
+    await idle(page)
+    await page.keyboard.press('Meta+b')
+    await shot(page, `${scheme}-contrast`)
+  })
+}

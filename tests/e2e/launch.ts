@@ -36,6 +36,11 @@ export async function launch(options: { root?: string; scheme?: 'light' | 'dark'
   // The real pointer resting over a test window would hover things, and end up in screenshots.
   // Playwright's own clicks do not go through the system, so they still work.
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setIgnoreMouseEvents(true))
+  // macOS still reports a pointer resting where the window appears, which would move a list's
+  // highlight. No app test depends on a mouse-move handler, so none reaches the page.
+  const still = (): void => window.addEventListener('mousemove', (e) => e.stopImmediatePropagation(), true)
+  await page.addInitScript(still)
+  await page.evaluate(still)
   const errors: string[] = []
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
   page.on('pageerror', (e) => errors.push(e.message))

@@ -15,6 +15,13 @@ const api: Api = {
   openThread: (id) => ipcRenderer.invoke('thread:open', id),
   newThread: (agent) => ipcRenderer.invoke('thread:new', agent),
   removeThread: (id) => ipcRenderer.invoke('thread:remove', id),
+  restoreThread: () => ipcRenderer.invoke('thread:restore'),
+  threadMenu: (id) => ipcRenderer.invoke('thread:menu', id),
+  onCommand: (listener) => {
+    const handle = (_event: IpcRendererEvent, id: string, byKey: boolean): void => listener(id, byKey)
+    ipcRenderer.on('command', handle)
+    return () => ipcRenderer.removeListener('command', handle)
+  },
   prompt: (text) => ipcRenderer.invoke('prompt:send', text),
   stop: () => ipcRenderer.invoke('turn:stop'),
   answer: (id, option) => ipcRenderer.invoke('permission:answer', id, option),

@@ -300,3 +300,24 @@ describe('the chosen model', () => {
     expect(a.threads.state().recent).toEqual(['zoo/animal-2', 'zoo/animal-4', 'zoo/animal-3'])
   })
 })
+
+describe('undoing a delete', () => {
+  it('brings back a thread deleted mid-turn with what it had said, even after its workspace went', async () => {
+    const a = await app()
+    const dir = project()
+    await a.threads.openWorkspace(dir)
+    const turn = send(a, 'slow one')
+    await vi.waitFor(() => expect(reply(a)).toBeTruthy())
+    const id = a.threads.state().activeId!
+    await a.threads.removeThread(id)
+    await turn
+    expect(a.threads.state().deleted).toEqual({ id, title: 'slow one' })
+    await a.threads.removeWorkspace(dir)
+    await a.threads.restoreThread()
+    const state = a.threads.state()
+    expect([state.activeId, state.deleted, state.thread.folder]).toEqual([id, null, dir])
+    expect(state.thread.items.map((i) => i.kind)).toContain('agent')
+    await a.threads.restoreThread()
+    expect(a.threads.state().activeId).toBe(id)
+  })
+})

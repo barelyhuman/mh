@@ -32,6 +32,17 @@ describe('store', () => {
     expect(again.load('nope')).toBeNull()
   })
 
+  it('puts a deleted thread back exactly as it was', () => {
+    const { store } = setup()
+    store.save({ ...thread('1', '/a'), chosen: { model: 'm' } }, true)
+    const before = { list: store.list(), thread: store.load('1') }
+    const removed = store.removeThread('1')!
+    expect(store.load('1')).toBeNull()
+    store.restoreThread(removed)
+    expect({ list: store.list(), thread: store.load('1') }).toEqual(before)
+    expect(store.removeThread('nope')).toBeNull()
+  })
+
   it('orders by recent use, and a save without bump keeps the place', () => {
     const { store } = setup()
     store.save(thread('1', '/a'), true)

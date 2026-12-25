@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { LuCircleAlert, LuLoaderCircle, LuPlus, LuTrash2, LuX } from 'react-icons/lu'
 import type { AppState, ThreadInfo, WorkspaceInfo } from '../shared/thread'
 import { age } from './age'
@@ -9,13 +10,16 @@ interface Props {
   onNew: () => void
   onOpen: (id: string) => void
   onRemoveThread: (thread: ThreadInfo) => void
+  onThreadMenu: (thread: ThreadInfo) => void
+  /** Sits in the title bar, over the sidebar. */
+  toggle: ReactNode
   onRemoveWorkspace: (workspace: WorkspaceInfo) => void
 }
 
-export function Sidebar({ app, now, onNew, onOpen, onRemoveThread, onRemoveWorkspace }: Props) {
+export function Sidebar({ app, now, onNew, onOpen, onRemoveThread, onRemoveWorkspace, onThreadMenu, toggle }: Props) {
   return (
     <aside className="sidebar" aria-label="Sidebar">
-      <div className="drag" />
+      <div className="drag">{toggle}</div>
       <button
         type="button" className="new-thread" onClick={onNew}
         aria-current={!app.workspaces.some((w) => w.threads.some((t) => t.id === app.activeId)) || undefined}
@@ -32,7 +36,10 @@ export function Sidebar({ app, now, onNew, onOpen, onRemoveThread, onRemoveWorks
           </div>
           {workspace.threads.length === 0 && <p className="empty">No threads yet</p>}
           {workspace.threads.map((thread) => (
-            <div key={thread.id} className="line row" data-current={thread.id === app.activeId || undefined}>
+            <div
+              key={thread.id} className="line row" data-current={thread.id === app.activeId || undefined}
+              onContextMenu={(e) => { e.preventDefault(); onThreadMenu(thread) }}
+            >
               <button className="thread-link" aria-current={thread.id === app.activeId || undefined} onClick={() => onOpen(thread.id)}>
                 <span className="mark">
                   {thread.waiting ? <LuCircleAlert className="attn" role="img" aria-label="Waiting for approval" />

@@ -22,6 +22,12 @@ const MODELS = [
   // Like Cloudflare's: slashes inside the id, and no display name.
   ['cloud/@cf/org/tiny-1', '@cf/org/tiny-1 (cloud)'], ['cloud/broken', 'cloud/Broken'],
   ...Array.from({ length: 30 }, (_, i) => [`zoo/animal-${i + 1}`, `zoo/Animal ${i + 1}`]),
+  // Like Ollama's: a description where the name belongs, the same for many models.
+  ...(process.env.FAKE_OLLAMA ? [
+    ['glm-5.3:cloud', 'Cloud via server · Vision'], ['cloud/deepseek-v4.1-flash:1214', 'Cloud · Vision'],
+    // One name, two places to run it.
+    ['gemma4:31b', 'local · Vision'], ['cloud/gemma4:31b', 'Cloud · Vision'],
+  ].map(([id, about]) => [`ollama/${id}`, `ollama/${about}`]) : []),
 ].filter(([id]) => id !== process.env.FAKE_WITHOUT)
 let model = 'acme/swift'
 let thought = 'medium'
@@ -129,6 +135,11 @@ const app = agent({ name: 'fake' })
     }
     if (text.includes('delete question')) {
       await ask({ toolCallId: id, title: 'Delete a.txt', kind: 'delete', rawInput: { path: 'a.txt' } }, options)
+      return { stopReason: 'end_turn' }
+    }
+    if (text.includes('longplan')) {
+      const plan = `## Plan\n\n${Array.from({ length: 60 }, (_, i) => `${i + 1}. Step ${i + 1}`).join('\n')}`
+      await ask({ toolCallId: id, title: 'Approve Plan', kind: 'switch_mode', rawInput: { plan } }, options)
       return { stopReason: 'end_turn' }
     }
     if (text.includes('which model')) { await say(`${model} ${thought}`); return { stopReason: 'end_turn' } }

@@ -136,6 +136,8 @@ export interface WorkspaceInfo {
 }
 
 export interface AppState {
+  /** A deleted thread that can still be restored. */
+  deleted?: { id: string; title: string } | null
   /** Home first, then the most recently used. */
   workspaces: WorkspaceInfo[]
   activeId: string | null

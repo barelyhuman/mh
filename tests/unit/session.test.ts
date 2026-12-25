@@ -238,6 +238,16 @@ describe('model and thinking', () => {
     session.dispose()
   })
 
+  it('names Ollama models by their id, and keeps what Ollama says about them', async () => {
+    const { session } = await start({ FAKE_OLLAMA: '1' })
+    const ollama = session.state.settings.model!.choices.filter((c) => c.provider === 'ollama')
+    expect(ollama.map((c) => [c.name, c.detail])).toEqual([
+      ['glm-5.3:cloud', 'Cloud via server · Vision'], ['deepseek-v4.1-flash:1214', 'Cloud · Vision'],
+      ['gemma4:31b', 'local · Vision'], ['gemma4:31b', 'Cloud · Vision'],
+    ])
+    session.dispose()
+  })
+
   it('shows one control for thinking, not the same levels as modes too', async () => {
     const { session } = await start({ FAKE_THINKING: '1' })
     expect(session.state).toMatchObject({ modes: [], mode: null })
