@@ -1,3 +1,4 @@
+import type { ExtensionsState } from './extension'
 import type { AgentName, AppState, OptionKind } from './thread'
 
 export interface Api {
@@ -18,6 +19,11 @@ export interface Api {
   removeWorkspace(path: string): Promise<void>
   /** Stops the background daemon and every agent in it, then starts afresh. */
   restartAgents(): Promise<void>
+  getExtensions(): Promise<ExtensionsState>
+  onExtensions(listener: (state: ExtensionsState) => void): () => void
+  /** A call from an extension's UI to its own Node side. */
+  callExtension(name: string, version: number, handler: string, args: unknown[]): Promise<unknown>
+  setExtensionDisabled(name: string, disabled: boolean): Promise<void>
   prompt(text: string): Promise<void>
   stop(): Promise<void>
   answer(permissionId: string, optionId: string): Promise<void>

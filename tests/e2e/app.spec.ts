@@ -980,3 +980,44 @@ test('the built daemon finds the pi launcher', async () => {
   await expect.poll(() => existsSync(ran)).toBe(true)
   expect(readFileSync(ran, 'utf8')).toContain('gate.ts')
 })
+
+/** An extension with a row action, and one that fails as it activates. */
+function extensions(root: string): void {
+  const write = (name: string, ui: string): void => {
+    const folder = join(root, 'home', 'extensions', name)
+    mkdirSync(folder, { recursive: true })
+    writeFileSync(join(folder, 'ui.tsx'), ui)
+    writeFileSync(join(folder, 'package.json'), JSON.stringify({ apiVersion: 1, ui: 'ui.tsx' }))
+  }
+  write('archive', "export default (app) => app.rowActions.add('thread', { id: 'archive', title: 'Archive', key: 'a', run() {} })")
+  write('broken', "export default () => { throw new Error('Could not read its settings.') }")
+}
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`screens: extensions, ${scheme}`, async () => {
+    const root = mkdtempSync(join(tmpdir(), 'planflow-e2e-'))
+    extensions(root)
+    const { page, errors } = await start({ root, scheme })
+    await ready(page)
+    await expect(page.getByRole('alert')).toContainText('Could not read its settings.')
+    await shot(page, `${scheme}-extension-failed`)
+    await page.getByRole('button', { name: 'Dismiss broken notice' }).click()
+
+    await send(page, 'fix the login bug')
+    await expect(page.locator('.agent')).toBeVisible()
+    await idle(page)
+    await page.keyboard.press('Meta+b')
+    const actions = page.getByRole('button', { name: 'Actions for fix the login bug' })
+    await page.getByLabel('Sidebar').getByRole('button', { name: /^fix the login bug/ }).focus()
+    await page.keyboard.press('Tab')
+    await expect(actions).toBeFocused()
+    await expect(actions).toHaveCSS('opacity', '1')
+    const sidebar = await page.screenshot({ clip: { x: 0, y: 0, width: 220, height: 130 } })
+    expect(sidebar).toMatchSnapshot(`${scheme}-extension-row.png`, { maxDiffPixels: 40 })
+
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('dialog', { name: 'Thread actions' })).toBeVisible()
+    await shot(page, `${scheme}-extension-actions`)
+    expect(errors).toEqual([])
+  })
+}

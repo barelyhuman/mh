@@ -117,6 +117,8 @@ export default function activate(app: PlanFlowMain) {
 }
 ```
 
+- **So far:** `commands`, `rowActions` on `thread` rows, and `main.ts` with `handle`; `app.git` and `diff.file` rows come with the Review tab. The types are in `src/shared/extension.ts`, imported as `import type … from 'planflow'`. Nothing else can be imported into `ui.tsx` until views need React.
+- **Processes:** each `main.ts` runs in a process of its own, so a crash takes neither the app nor the agents with it.
 - **Live reload:** saving a file rebuilds and reloads that extension only. Everything it registered is removed first.
 - **Failure:** a crash in an extension's view or command shows its name and a Disable button. Start with ⇧ held to load none.
 - **Self-knowledge:** the API types, this document and two examples ship where the agent can read them. "New extension" opens a thread in the extensions folder.
@@ -127,7 +129,7 @@ export default function activate(app: PlanFlowMain) {
 1. Window, layout, palette, one prompt to Claude streamed in *(done)*
    - Home workspace, workspace selector, saved threads *(done)*
    - Model picker: agent, model and thinking level, with search *(done)*
-2. Loader and live reload, with `commands` and `rowActions`
+2. Loader and live reload, with `commands` and `rowActions` *(done)*
 3. The agent writes a row action from inside the app
 4. Plan tab, adding `tabs`, `composer` and `beforeSend`
 5. Editor and Review tabs, adding `info`
