@@ -17,6 +17,7 @@ let decide: (p: Permission) => 'allow' | 'reject'
 const pick = (p: Permission, choice: 'allow' | 'reject') => p.options.find((o) => o.kind === `${choice}_once`)!.id
 const files = () => readdirSync(dir)
 const reply = () => session.state.items.flatMap((i) => (i.kind === 'agent' ? [i.text] : [])).join('\n')
+const until = async (test: () => boolean) => { while (!test()) await new Promise((r) => setTimeout(r, 100)) }
 
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), 'planflow-eval-'))
@@ -37,6 +38,16 @@ beforeEach(async () => {
 afterEach(() => session.dispose())
 
 describe('claude', () => {
+  it('takes a prompt before the agent is ready', async () => {
+    const opened = session.open(dir)
+    void session.prompt('Reply with the single word pong. Use no tools.')
+    expect(session.state.queued).not.toBeNull()
+    await opened
+    await until(() => session.state.status === 'ready')
+    expect(reply().toLowerCase()).toContain('pong')
+    expect(reply()).not.toContain('## Skills')
+  })
+
   it('starts in asking mode and replies', async () => {
     expect(session.state.mode).toBe('default')
     await session.prompt('Reply with the single word pong. Use no tools.')

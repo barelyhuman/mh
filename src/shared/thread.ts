@@ -42,10 +42,14 @@ export interface ThreadState {
   mode: string | null
   settings: Settings
   error: string | null
+  /** A prompt sent while the agent was starting, to go as soon as it is ready. Absent where none can be held. */
+  queued?: string | null
+  /** One that could not go, to be put back in the composer. */
+  unsent: string | null
 }
 
 export const initialState: ThreadState = {
-  folder: null, agent: null, status: 'idle', items: [], permissions: [], modes: [], mode: null, settings: { model: null, thinking: null }, error: null,
+  folder: null, agent: null, status: 'idle', items: [], permissions: [], modes: [], mode: null, settings: { model: null, thinking: null }, error: null, queued: null, unsent: null,
 }
 
 export type Event =
@@ -54,6 +58,9 @@ export type Event =
   | { type: 'ready'; agent: string; modes: Mode[]; mode: string | null; settings?: Settings }
   | { type: 'settings'; settings: Settings }
   | { type: 'prompt'; id: string; text: string }
+  | { type: 'queue'; id: string; text: string }
+  | { type: 'deliver' }
+  | { type: 'unqueue'; id: string; notice: string }
   | { type: 'chunk'; id: string; text: string }
   | ({ type: 'tool'; id: string; title?: string; status?: ToolStatus } & ToolDetail)
   | { type: 'permission'; permission: Permission }
@@ -73,7 +80,13 @@ export function reduce(state: ThreadState, event: Event): ThreadState {
     case 'settings':
       return { ...state, settings: event.settings }
     case 'prompt':
-      return { ...state, status: 'running', error: null, items: [...state.items, { kind: 'user', id: event.id, text: event.text }] }
+      return { ...state, status: 'running', error: null, unsent: null, items: [...state.items, { kind: 'user', id: event.id, text: event.text }] }
+    case 'queue':
+      return { ...state, queued: event.text, unsent: null, items: [...state.items, { kind: 'user', id: event.id, text: event.text }] }
+    case 'deliver':
+      return { ...state, status: 'running', queued: null }
+    case 'unqueue':
+      return { ...state, queued: null, unsent: state.queued ?? null, items: [...state.items, { kind: 'notice', id: event.id, text: event.notice }] }
     case 'chunk': {
       const last = state.items.at(-1)
       const items: Item[] = last?.kind === 'agent'

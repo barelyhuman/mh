@@ -127,6 +127,9 @@ describe('the daemon', () => {
     seen.length = 0
     await servers.splice(0)[0]!.close()
     await vi.waitFor(() => expect(seen[0]?.thread.status).toBe('starting'))
+    // Nothing can be held for an agent while there is no daemon.
+    expect(seen[0]!.thread.queued).toBeUndefined()
+    expect('queued' in seen[0]!.thread).toBe(true)
     const after = await until(a.client, (s) => s.thread.status === 'ready')
     expect(after.activeId).toBe(before.activeId)
     expect(after.thread.items).toEqual(before.thread.items)

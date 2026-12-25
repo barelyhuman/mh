@@ -81,7 +81,10 @@ export function App({ api }: { api: Api }) {
   const active = app.activeId ?? ''
   const draft = drafts[active] ?? ''
   const setDraft = (text: string): void => setDrafts((all) => ({ ...all, [active]: text }))
-  const running = state.status === 'running'
+  // Truthy, not "not null": a daemon from before this has no such field.
+  const running = state.status === 'running' || Boolean(state.queued)
+  // Exactly null: while the daemon is away, or with one from before this, a prompt would be lost.
+  const sendable = (state.status === 'ready' && !state.queued) || (state.status === 'starting' && state.queued === null)
   const fresh = state.items.length === 0
   // A follow-up is one line with the chooser beside it, until the text needs more.
   const pill = !fresh && tall !== active
@@ -135,6 +138,16 @@ export function App({ api }: { api: Api }) {
   const modelName = model?.choices.find((c) => c.value === model.current)?.name
   const level = thinking?.choices.find((c) => c.value === thinking.current)?.name
   const waiting = app.workspaces.flatMap((w) => w.threads).filter((t) => t.waiting && t.id !== app.activeId)
+
+  // A prompt that could not go comes back to the composer, once, unless something else is being written.
+  const returned = useRef(new Map<string, string>())
+  useEffect(() => {
+    const text = state.unsent
+    if (!text) return void returned.current.delete(active)
+    if (returned.current.get(active) === text) return
+    returned.current.set(active, text)
+    setDrafts((all) => (all[active] ? all : { ...all, [active]: text }))
+  }, [active, state.unsent])
 
   // A pending permission card focuses its own safe choice; don't take that away.
   const asking = state.permissions.length > 0
@@ -249,7 +262,7 @@ export function App({ api }: { api: Api }) {
   }, [commands, blocked, twice])
 
   const send = (): void => {
-    if (state.status !== 'ready' || !draft.trim()) return
+    if (!sendable || !draft.trim()) return
     setOffer(null)
     setDraft('')
     setProblem(null)
@@ -370,7 +383,7 @@ export function App({ api }: { api: Api }) {
               )}
               {running
                 ? <button type="button" className="send" aria-label="Stop" title="Stop  esc" onClick={() => void api.stop()}><LuSquare aria-hidden /></button>
-                : <button type="submit" className="send" aria-label="Send" title="Send  ↵" disabled={state.status !== 'ready' || !draft.trim()}><LuArrowUp aria-hidden /></button>}
+                : <button type="submit" className="send" aria-label="Send" title="Send  ↵" disabled={!sendable || !draft.trim()}><LuArrowUp aria-hidden /></button>}
             </div>
             {overlay === 'workspaces' && (
               <Palette

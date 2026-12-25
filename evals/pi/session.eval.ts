@@ -48,6 +48,16 @@ describe('pi', () => {
   })
   afterEach(() => session.dispose())
 
+  it('takes a prompt before the agent is ready', async () => {
+    const opened = session.open(dir)
+    void session.prompt('Reply with the single word pong. Use no tools.')
+    expect(session.state.queued).not.toBeNull()
+    await opened
+    await until(() => session.state.status === 'ready')
+    expect(reply().toLowerCase()).toContain('pong')
+    expect(reply()).not.toContain('## Skills')
+  })
+
   it('opens on an empty thread and replies', async () => {
     expect(session.state).toMatchObject({ agent: 'pi', items: [] })
     await session.prompt('Reply with the single word pong. Use no tools.')

@@ -179,7 +179,7 @@ export class Client {
     this.current = null
     const state = this.state
     // Nothing can be sent until there is an agent to send it to, and the window has to show that.
-    if (state) this.options.onState({ ...state, thread: { ...state.thread, status: 'starting', permissions: [] } })
+    if (state) this.options.onState({ ...state, thread: { ...state.thread, status: 'starting', queued: undefined, permissions: [] } })
     // Back to the thread that was on screen, before anything that was waiting to be asked.
     this.connection = this.establish().then((next) => {
       void this.request(next, 'attach', []).catch(() => {})

@@ -7,7 +7,7 @@ import type { AgentCommands } from './agent'
 import { Session } from './session'
 import type { RemovedThread, Store } from './store'
 
-interface Live { session: Session; workspace: string; agent: AgentName; status: ThreadState['status']; born: number; settings?: ThreadState['settings'] }
+interface Live { session: Session; workspace: string; agent: AgentName; status: ThreadState['status']; queued?: string | null; born: number; settings?: ThreadState['settings'] }
 
 /** An agent opened ahead of time, so that the next new thread does not wait. */
 interface Spare { session: Session; workspace: string; born: number }
@@ -52,7 +52,7 @@ export class Threads {
   async attach(): Promise<void> {
     if (this.options.spares) this.recycle()
     const entries = [...this.live]
-    const found = entries.find(([, e]) => e.session.state.permissions.length > 0) ?? entries.find(([, e]) => e.status === 'running')
+    const found = entries.find(([, e]) => e.session.state.permissions.length > 0) ?? entries.find(([, e]) => working(e.session.state))
     if (found) return this.activate(found[0])
     const current = this.current
     // An unused agent that has sat for long is as stale as an old spare.
@@ -66,7 +66,7 @@ export class Threads {
 
   /** Whether stopping now would cut a turn off. */
   get busy(): boolean {
-    return [...this.live.values()].some((e) => e.status === 'running')
+    return [...this.live.values()].some((e) => working(e.session.state))
   }
 
   get active(): Session | null {
@@ -83,7 +83,7 @@ export class Threads {
       home: path === this.home,
       threads: (stored.find((w) => w.path === path)?.threads ?? []).map((thread) => {
         const state = this.live.get(thread.id)?.session.state
-        return { ...thread, running: state?.status === 'running', waiting: (state?.permissions.length ?? 0) > 0 }
+        return { ...thread, running: state !== undefined && working(state), waiting: (state?.permissions.length ?? 0) > 0 }
       }),
     }))
     const agent = this.current?.agent ?? DEFAULT_AGENT
@@ -164,7 +164,7 @@ export class Threads {
     const wasActive = id === this.activeId
     // A running turn is only saved at its ends; keep what there is, in case of an undo.
     const entry = this.live.get(id)
-    if (entry) this.persist(id, entry, false)
+    if (entry) this.close(id, entry)
     this.drop(id)
     const thread = this.store.removeThread(id)
     if (thread) this.removed = { title: String(thread.row['title']), thread }
@@ -203,9 +203,15 @@ export class Threads {
     if (this.recycling) clearInterval(this.recycling)
     this.dropSpares(() => true)
     for (const [id, entry] of this.live) {
-      this.persist(id, entry, false)
+      this.close(id, entry)
       this.drop(id)
     }
+  }
+
+  /** Saves a thread about to lose its agent, saying so if a prompt was still waiting for it. */
+  private close(id: string, entry: Live): void {
+    if (entry.session.state.queued !== null) void entry.session.stop()
+    this.persist(id, entry, false)
   }
 
   private async showLatest(path: string): Promise<void> {
@@ -342,7 +348,10 @@ export class Threads {
       this.store.rememberOffered(entry.agent, state.settings)
     }
     // Save when a turn starts or ends, not for every streamed chunk.
-    if (before !== state.status) this.persist(id, entry, state.status === 'running' || before === 'running')
+    // A waiting prompt is saved too: it is already in the thread.
+    const queued = state.queued !== entry.queued
+    entry.queued = state.queued
+    if (before !== state.status || queued) this.persist(id, entry, state.status === 'running' || before === 'running' || Boolean(state.queued))
     if (id !== this.activeId && before === 'running' && state.status === 'ready') this.askAgain(session)
     this.onChange()
   }
@@ -354,6 +363,11 @@ export class Threads {
     const chosen = entry.session.reported && (model || thinking) ? { model: model?.current, thinking: thinking?.current } : undefined
     this.store.save({ id, workspace: entry.workspace, agent: entry.agent, title: threadTitle({ items }), sessionId: entry.session.sessionId, items, chosen }, bump)
   }
+}
+
+/** A turn is under way, or about to be. */
+function working(state: ThreadState): boolean {
+  return state.status === 'running' || Boolean(state.queued)
 }
 
 function same(a: string, b: string): boolean {

@@ -141,6 +141,18 @@ for (const scheme of ['light', 'dark'] as const) {
   })
 }
 
+for (const scheme of ['light', 'dark'] as const) {
+  test(`screen: a prompt sent before the agent is ready, ${scheme}`, async () => {
+    const { page, errors } = await start({ scheme, env: { FAKE_SLOW: '2500' } })
+    await page.getByLabel('Prompt').fill('hello early')
+    await page.getByLabel('Prompt').press('Enter')
+    await expect(page.getByText('Your message goes next.')).toBeVisible()
+    await shot(page, `${scheme}-queued`)
+    await expect(page.getByText('You said: hello early')).toBeVisible()
+    expect(errors).toEqual([])
+  })
+}
+
 test('screen: a workspace heading starts a thread there', async () => {
   const { page, project } = await start()
   await ready(page)

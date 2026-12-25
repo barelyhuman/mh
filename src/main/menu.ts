@@ -57,6 +57,6 @@ export function enabled(state: AppState): Record<string, boolean> {
   return {
     'thread.delete': state.workspaces.some((w) => w.threads.some((t) => t.id === state.activeId)),
     'thread.restore': Boolean(state.deleted),
-    stop: state.thread.status === 'running',
+    stop: state.thread.status === 'running' || Boolean(state.thread.queued),
   }
 }
