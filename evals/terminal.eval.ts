@@ -18,7 +18,8 @@ afterEach(async () => {
 })
 
 const at = (name: string) => join(root, name)
-const read = (name: string) => (existsSync(at(name)) ? readFileSync(at(name), 'utf8').trim() : null)
+/** Null until something has been written: the shell makes the file before it fills it. */
+const read = (name: string) => (existsSync(at(name)) ? readFileSync(at(name), 'utf8').trim() || null : null)
 const alive = (pid: number) => { try { process.kill(pid, 0); return true } catch { return false } }
 const eventually = (test: () => unknown) => expect.poll(test, { timeout: 15_000 })
 
@@ -58,7 +59,7 @@ describe('the terminal', () => {
     await open(page)
     expect(await tab(page, 'Chat').isVisible()).toBe(true)
     expect(await tab(page, 'Terminal').getAttribute('aria-selected')).toBe('true')
-    await type(page, `pwd > ${at('pwd')}`)
+    await type(page, `pwd -P > ${at('pwd')}`)
     await eventually(() => read('pwd')).toBe(realpathSync(running!.folder))
   })
 
@@ -175,6 +176,23 @@ describe('the terminal', () => {
     await open(page)
     await page.keyboard.press('Meta+1')
     await eventually(below).toBeLessThan(40)
+  })
+
+  it('takes a paste as text, even one made to end the paste early', async () => {
+    const page = await start()
+    await open(page)
+    await shell(page)
+    await type(page, `printf '\\033[?2004h'; cat > ${at('pasted')}`)
+    await page.waitForTimeout(500)
+    await page.evaluate(() => {
+      const data = new DataTransfer()
+      data.setData('text/plain', 'one\u001b[201~two')
+      document.activeElement!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+    })
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Control+d')
+    // Once, inside one pair of markers, with its own escape gone.
+    await eventually(() => read('pasted')).toBe('\u001b[200~one[201~two\u001b[201~')
   })
 
   it.each([

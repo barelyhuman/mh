@@ -6,7 +6,7 @@
   "type": "module",
   "main": "out/main/index.js",
   "scripts": {
-    "postinstall": "install-electron",
+    "postinstall": "install-electron && chmod +x node_modules/node-pty/prebuilds/*/spawn-helper",
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "typecheck": "tsc --noEmit",
@@ -18,6 +18,8 @@
   "dependencies": {
     "@agentclientprotocol/claude-agent-acp": "0.119.2",
     "@agentclientprotocol/sdk": "2.16.1",
+    "ghostty-web": "0.4.0",
+    "node-pty": "1.1.0",
     "pi-acp": "0.0.36",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
