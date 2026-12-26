@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, net, protocol, screen, shell, utilityProcess } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, net, protocol, screen, session, shell, utilityProcess } from 'electron'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -8,7 +8,7 @@ import { Extensions, SCHEME, type Child } from './extensions'
 import { daemonId, spawnDaemon } from './launch'
 import { enabled, menuTemplate } from './menu'
 import { socketPath } from './protocol'
-import { background, safeMode, saveBounds, savedBounds, textMenu } from './window'
+import { background, permitted, safeMode, saveBounds, savedBounds, textMenu } from './window'
 import { initialApp, type AppState } from '../shared/thread'
 
 if (process.env['PLANFLOW_USER_DATA']) app.setPath('userData', process.env['PLANFLOW_USER_DATA'])
@@ -149,6 +149,8 @@ void app.whenReady().then(() => {
   nativeTheme.on('updated', () => {
     if (window && !window.isDestroyed()) window.setBackgroundColor(background(nativeTheme.shouldUseDarkColors))
   })
+  session.defaultSession.setPermissionRequestHandler((_contents, permission, done) => done(permitted(permission)))
+  session.defaultSession.setPermissionCheckHandler((_contents, permission) => permitted(permission))
   protocol.handle(SCHEME, async (request) => {
     const file = extensions?.file(new URL(request.url).pathname)
     if (!file) return new Response(null, { status: 404 })

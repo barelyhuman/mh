@@ -29,7 +29,7 @@ export function saveBounds(file: string, bounds: Rectangle): void {
 
 /** The keys held down now. Electron has no way to ask; macOS does. */
 const modifierFlags = (): Promise<string> => new Promise((done) => {
-  execFile('osascript', ['-l', 'JavaScript', '-e', 'ObjC.import("AppKit"); $.NSEvent.modifierFlags'], { timeout: 2000 }, (error, out) => done(error ? '' : out))
+  execFile('/usr/bin/osascript', ['-l', 'JavaScript', '-e', 'ObjC.import("AppKit"); $.NSEvent.modifierFlags'], { timeout: 2000 }, (error, out) => done(error ? '' : out))
 })
 const SHIFT = 1 << 17
 
@@ -38,6 +38,9 @@ export async function safeMode(argv: string[], platform: NodeJS.Platform, flags 
   if (argv.includes('--safe-mode')) return true
   return platform === 'darwin' && (Number(await flags()) & SHIFT) !== 0
 }
+
+/** What a page may ask of the system. Electron grants whatever nothing refuses. */
+export const permitted = (permission: string): boolean => permission === 'clipboard-sanitized-write'
 
 export const background = (dark: boolean): string => (dark ? '#181818' : '#f9f8f8')
 
