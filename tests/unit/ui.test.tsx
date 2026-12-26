@@ -43,6 +43,7 @@ function setup(state: ThreadState, more?: Partial<AppState>) {
     onCommand: (listener) => { choose = listener; return () => {} },
     getExtensions: vi.fn(async () => ({ safe: false, list: [] })), onExtensions: () => () => {},
     callExtension: vi.fn(async () => null), setExtensionDisabled: vi.fn(async () => {}),
+    onExtensionEvent: () => () => {}, closeWindow: vi.fn(async () => {}),
     restartAgents: vi.fn(async () => {}), prompt: vi.fn(async () => {}), stop: vi.fn(async () => {}), answer: vi.fn(async () => {}), setMode: vi.fn(async () => {}), setOption: vi.fn(async (_kind, value) => (value === 'acme/broken' ? 'Could not switch: no key' : null)),
   }
   render(<App api={api} />)

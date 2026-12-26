@@ -24,7 +24,8 @@ export function menuTemplate(send: (command: string, byKey: boolean) => void, de
         item('thread.delete', 'Delete Thread…'),
         item('thread.restore', 'Restore Deleted Thread'),
         { type: 'separator' },
-        { role: 'close' },
+        // The window decides: a tab first, then itself.
+        item('close', 'Close', 'CmdOrCtrl+W'),
       ],
     },
     { role: 'editMenu' },

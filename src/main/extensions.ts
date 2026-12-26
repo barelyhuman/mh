@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from 'node:fs'
-import { join, resolve, sep } from 'node:path'
+import { dirname, join, resolve, sep } from 'node:path'
 import { API_VERSION, type ExtensionInfo, type ExtensionsState } from '../shared/extension'
 import type { FromHost, ToHost } from './host'
 
@@ -17,6 +17,11 @@ export interface Child {
 export interface ExtensionsOptions {
   /** The folder of extensions, one folder each. */
   dir: string
+  /** The ones that ship with the app. One of these wins over a folder of the same name. */
+  bundled?: string
+  /** The app's own folder, whose packages a Node side may load. */
+  app: string
+  onEvent?: (name: string, version: number, event: string, args: unknown[]) => void
   /** Where built bundles go. Emptied on start. */
   cache: string
   /** Remembers which are disabled. */
@@ -39,6 +44,7 @@ interface Host {
 }
 
 interface Loaded extends ExtensionInfo {
+  folder: string
   signature: string
   host: Host | null
 }
@@ -64,7 +70,7 @@ function signatureOf(folder: string): string {
 export class Extensions {
   private loaded = new Map<string, Loaded>()
   private queue: Promise<void> = Promise.resolve()
-  private watcher: FSWatcher | null = null
+  private watchers: FSWatcher[] = []
   private timer: NodeJS.Timeout | null = null
   private versions = 0
   private requests = 0
@@ -75,16 +81,18 @@ export class Extensions {
     if (this.options.safe) return this.publish()
     rmSync(this.options.cache, { recursive: true, force: true })
     mkdirSync(this.options.dir, { recursive: true })
-    this.watcher = watch(this.options.dir, { recursive: true }, () => {
-      if (this.timer) clearTimeout(this.timer)
-      // A save is often several events.
-      this.timer = setTimeout(() => void this.refresh(), 150)
-    })
+    for (const root of this.roots()) {
+      this.watchers.push(watch(root, { recursive: true }, () => {
+        if (this.timer) clearTimeout(this.timer)
+        // A save is often several events.
+        this.timer = setTimeout(() => void this.refresh(), 150)
+      }))
+    }
     await this.refresh()
   }
 
   state(): ExtensionsState {
-    const list = [...this.loaded.values()].map(({ name, version, url, disabled, error }) => ({ name, version, url, disabled, error }))
+    const list = [...this.loaded.values()].map(({ name, version, url, disabled, error, bundled }) => ({ name, version, url, disabled, error, bundled }))
     return { safe: this.options.safe, list: list.sort((a, b) => a.name.localeCompare(b.name)) }
   }
 
@@ -93,6 +101,12 @@ export class Extensions {
     if (this.options.safe) return this.queue
     this.queue = this.queue.then(() => this.scan()).catch((error: unknown) => console.error(error))
     return this.queue
+  }
+
+  /** Starts every one afresh: the window that was using them has gone. */
+  reload(): Promise<void> {
+    for (const entry of this.loaded.values()) entry.signature = ''
+    return this.refresh()
   }
 
   setDisabled(name: string, disabled: boolean): Promise<void> {
@@ -126,9 +140,27 @@ export class Extensions {
   }
 
   dispose(): void {
-    this.watcher?.close()
+    for (const watcher of this.watchers) watcher.close()
     if (this.timer) clearTimeout(this.timer)
     for (const entry of this.loaded.values()) this.stop(entry)
+  }
+
+  private roots(): string[] {
+    const { bundled, dir } = this.options
+    return bundled && existsSync(bundled) ? [bundled, dir] : [dir]
+  }
+
+  /** Which folder each name is loaded from. */
+  private found(): Map<string, string> {
+    const found = new Map<string, string>()
+    for (const root of this.roots()) {
+      for (const entry of readdirSync(root, { withFileTypes: true })) {
+        const folder = join(root, entry.name)
+        if (!entry.isDirectory() || entry.name.startsWith('.') || !existsSync(join(folder, 'package.json'))) continue
+        if (!found.has(entry.name)) found.set(entry.name, folder)
+      }
+    }
+    return found
   }
 
   private publish(): void {
@@ -145,20 +177,18 @@ export class Extensions {
   }
 
   private async scan(): Promise<void> {
-    const found = readdirSync(this.options.dir, { withFileTypes: true })
-      .filter((e) => e.isDirectory() && !e.name.startsWith('.') && existsSync(join(this.options.dir, e.name, 'package.json')))
-      .map((e) => e.name)
+    const found = this.found()
     for (const [name, entry] of this.loaded) {
-      if (found.includes(name)) continue
+      if (found.has(name)) continue
       this.stop(entry)
       this.loaded.delete(name)
       this.publish()
     }
     const off = new Set(this.disabled())
-    for (const name of found.sort()) {
+    for (const [name, folder] of [...found].sort(([a], [b]) => a.localeCompare(b))) {
       let signature: string
       try {
-        signature = signatureOf(join(this.options.dir, name))
+        signature = signatureOf(folder)
       } catch {
         // Changing as it is read; the change will bring us back.
         continue
@@ -166,7 +196,7 @@ export class Extensions {
       const before = this.loaded.get(name)
       if (before?.signature === signature) continue
       const version = ++this.versions
-      const entry: Loaded = { name, version, url: null, disabled: off.has(name), error: null, signature, host: null }
+      const entry: Loaded = { name, version, url: null, disabled: off.has(name), error: null, bundled: dirname(folder) === this.options.bundled, folder, signature, host: null }
       if (!entry.disabled) {
         try {
           await this.load(entry, before)
@@ -184,7 +214,7 @@ export class Extensions {
 
   /** Builds everything before stopping the old Node side. A build that fails removes the old version too. */
   private async load(entry: Loaded, before: Loaded | undefined): Promise<void> {
-    const folder = join(this.options.dir, entry.name)
+    const { folder } = entry
     const manifest = JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8')) as { apiVersion?: unknown; ui?: unknown; main?: unknown }
     if (manifest.apiVersion !== API_VERSION) {
       throw new Error(`It was written for extension API ${String(manifest.apiVersion)}; this app has ${API_VERSION}.`)
@@ -213,6 +243,7 @@ export class Extensions {
         else done()
       }
       host.child.onMessage((message) => {
+        if (message.type === 'event') return host.gone ? undefined : this.options.onEvent?.(entry.name, entry.version, message.name, message.args)
         if (message.type === 'ready') return settle()
         if (message.type === 'failed') return settle(new Error(message.error))
         const waiting = host.waiting.get(message.id)
@@ -233,7 +264,7 @@ export class Extensions {
           this.publish()
         }
       })
-      host.child.post({ type: 'load', file })
+      host.child.post({ type: 'load', file, app: this.options.app })
     })
   }
 
