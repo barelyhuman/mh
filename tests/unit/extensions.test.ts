@@ -36,7 +36,7 @@ function setup(more: Partial<ExtensionsOptions> = {}) {
   const children: ReturnType<typeof child>[] = []
   const states: ExtensionsState[] = []
   loader = new Extensions({
-    dir, cache: join(root, 'cache'), settings: join(root, 'extensions.json'), safe: false, build: buildExtension,
+    dir, app: process.cwd(), cache: join(root, 'cache'), settings: join(root, 'extensions.json'), safe: false, build: buildExtension,
     fork: () => { const made = child(); children.push(made); return made },
     onChange: (state) => states.push(state), ...more,
   })
@@ -151,6 +151,34 @@ describe('the loader', () => {
     write('one', { 'ui.tsx': ui })
     await loader.start()
     await expect(loader.call('one', list()[0]!.version, 'x', [])).rejects.toThrow('no Node side')
+  })
+
+  it('passes on what a Node side says, and lends it the app’s packages', async () => {
+    const said: unknown[] = []
+    const { write, list, loader } = setup({ onEvent: (...event) => said.push(event) })
+    write('one', { 'main.ts': `export default (app) => app.handle('go', () => {
+      app.emit('data', app.require('node:path').basename(app.resolve('react')))
+    })` })
+    await loader.start()
+    const { version } = list()[0]!
+    await loader.call('one', version, 'go', [])
+    expect(said).toEqual([['one', version, 'data', ['index.js']]])
+  })
+
+  it('takes a bundled one over a folder of the same name, and starts all afresh when asked', async () => {
+    const bundled = mkdtempSync(join(tmpdir(), 'planflow-bundled-'))
+    mkdirSync(join(bundled, 'one'))
+    writeFileSync(join(bundled, 'one', 'package.json'), '{"apiVersion":1,"ui":"ui.tsx"}')
+    writeFileSync(join(bundled, 'one', 'ui.tsx'), "export default () => 'bundled'")
+    const { write, list, loader } = setup({ bundled })
+    write('one', { 'ui.tsx': "export default () => 'mine'" })
+    await loader.start()
+    expect(list()).toHaveLength(1)
+    expect(list()[0]!.bundled).toBe(true)
+    expect(readFileSync(loader.file(new URL(list()[0]!.url!).pathname)!, 'utf8')).toContain('bundled')
+    const before = list()[0]!.version
+    await loader.reload()
+    expect(list()[0]!.version).toBeGreaterThan(before)
   })
 
   it('remembers what is disabled', async () => {

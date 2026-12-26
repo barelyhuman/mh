@@ -2,6 +2,7 @@
   "compilerOptions": {
     "target": "ES2023", "module": "ESNext", "moduleResolution": "Bundler",
     "lib": ["ES2023", "DOM", "DOM.Iterable"], "jsx": "react-jsx", "types": ["node", "vite/client"],
+    "paths": { "planflow": ["./src/shared/extension.ts"] },
     "strict": true, "noUncheckedIndexedAccess": true, "noEmit": true, "skipLibCheck": true
   },
   "include": ["src", "resources", "tests", "evals", "*.config.ts"]

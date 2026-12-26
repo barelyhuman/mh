@@ -24,6 +24,8 @@ export interface Api {
   /** A call from an extension's UI to its own Node side. */
   callExtension(name: string, version: number, handler: string, args: unknown[]): Promise<unknown>
   setExtensionDisabled(name: string, disabled: boolean): Promise<void>
+  onExtensionEvent(listener: (name: string, version: number, event: string, args: unknown[]) => void): () => void
+  closeWindow(): Promise<void>
   prompt(text: string): Promise<void>
   stop(): Promise<void>
   answer(permissionId: string, optionId: string): Promise<void>

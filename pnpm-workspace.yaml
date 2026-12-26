@@ -1,2 +1,7 @@
 onlyBuiltDependencies:
   - esbuild
+# It ships built binaries; postinstall only has to make its helper runnable.
+ignoredBuiltDependencies:
+  - node-pty
+allowBuilds:
+  node-pty: false

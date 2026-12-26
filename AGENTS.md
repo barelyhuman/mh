@@ -16,6 +16,7 @@ Which document owns what:
   - `protocol.ts` is what both ends share
 - `src/renderer`: React UI; every action is a `Command` in `App.tsx`
 - Extensions load in the app, not the daemon: `src/main/extensions.ts` builds and watches them, `host.ts` runs in each one's process, `src/renderer/extensions.ts` runs their UI. API types are in `src/shared/extension.ts`
+- `resources/extensions`: the bundled extensions (`terminal`)
 - `resources/pi`: the gate loaded into pi and its launch script
 - `tests/unit`, `tests/e2e`, `tests/fixtures`: Vitest unit tests, Playwright screenshot tests, the `fake-agent.mjs` fixture
 - `evals`: behaviour evals against the real agents, in `pi/` and `claude/` (`session`, `threads`, `app`) and `daemon`, with `extensions.eval.ts` for loading extensions
@@ -47,7 +48,7 @@ They call real models, so run the sets your change touches. An argument matches 
 | How pi or Claude is driven (`session.ts`, `agent.ts`, `tools.ts`, `resources/pi`) | `pnpm evals pi/session claude/session` |
 | Saved threads or model choice (`threads.ts`, `store.ts`, `options.ts`) | `pnpm evals threads` |
 | The daemon or its client (`server.ts`, `client.ts`, `launch.ts`, `protocol.ts`, the build config) | `pnpm evals daemon app` |
-| The extension loader or API (`extensions.ts`, `host.ts`, `shared/extension.ts`) | `pnpm evals extensions` (calls no model) |
+| The extension loader or API (`extensions.ts`, `host.ts`, `shared/extension.ts`), or a bundled extension | `pnpm evals extensions terminal` (calls no model) |
 | One agent's adapter or its version | `pnpm evals pi/` or `pnpm evals claude/` |
 | Unsure, or a release | `pnpm evals` |
 

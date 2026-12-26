@@ -1021,3 +1021,21 @@ for (const scheme of ['light', 'dark'] as const) {
     expect(errors).toEqual([])
   })
 }
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`screen: terminal, ${scheme}`, async () => {
+    // A fixed prompt: a real one would put this machine's name into the picture.
+    const { page, errors } = await start({ scheme, env: { PLANFLOW_SHELL: '/bin/sh', PS1: '$ ', BASH_SILENCE_DEPRECATION_WARNING: '1' } })
+    await ready(page)
+    const panel = page.getByRole('tabpanel', { name: 'Terminal' })
+    await expect.poll(async () => { await page.keyboard.press('Control+Backquote'); return panel.isVisible() }).toBe(true)
+    await expect(panel.locator('canvas')).toBeVisible()
+    // For the shell's first prompt, which a canvas cannot be asked about.
+    await page.waitForTimeout(1500)
+    await page.keyboard.type("printf 'plain \\033[31mred\\033[0m \\033[32mgreen\\033[0m \\033[1mbold\\033[0m\\n'")
+    await page.keyboard.press('Enter')
+    await page.waitForTimeout(500)
+    await shot(page, `${scheme}-terminal`)
+    expect(errors).toEqual([])
+  })
+}

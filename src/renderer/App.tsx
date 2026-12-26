@@ -11,6 +11,7 @@ import { onlyOnce, PermissionCard } from './Permission'
 import { Recent } from './Recent'
 import { Resizer, useWidth } from './Resizer'
 import { Sidebar } from './Sidebar'
+import { TabPills, TabViews, useTabs } from './Tabs'
 import { Thread } from './Thread'
 
 function useSaved(key: string): [boolean, () => void] {
@@ -37,7 +38,7 @@ function PopUp({ label: name, value, options, onChange }: {
 }
 
 /** The app's own keys, which no extension gets, usable at the moment or not. */
-const RESERVED = ['mod+k', 'mod+o', 'mod+shift+m', 'mod+n', 'mod+b', 'mod+j', 'mod+l', 'mod+enter', 'escape']
+const RESERVED = [...Array.from({ length: 9 }, (_, i) => `mod+${i + 1}`), 'mod+k', 'mod+o', 'mod+shift+m', 'mod+n', 'mod+b', 'mod+j', 'mod+l', 'mod+enter', 'escape']
 
 export function App({ api, load }: { api: Api; load?: Load }) {
   const [app, setApp] = useState<AppState>(initialApp)
@@ -156,9 +157,6 @@ export function App({ api, load }: { api: Api; load?: Load }) {
     setDrafts((all) => (all[active] ? all : { ...all, [active]: text }))
   }, [active, state.unsent])
 
-  // A pending permission card focuses its own safe choice; don't take that away.
-  const asking = state.permissions.length > 0
-  useEffect(() => { if (!asking && !covered.current) composer.current?.focus() }, [app.activeId, state.status, asking])
   useEffect(() => setProblem(null), [app.activeId])
 
   const askRemoveThread = useCallback((thread: ThreadInfo) => setQuestion({
@@ -193,6 +191,11 @@ export function App({ api, load }: { api: Api; load?: Load }) {
     setQuestion({ title: 'Restart background agents?', detail: 'A turn is running. It will be stopped.', action: 'Restart', run: restart })
   }, [api, working])
 
+  const tabs = useTabs(app, extensions)
+  const tabbed = tabs.current !== null
+  // A pending permission card focuses its own safe choice; don't take that away.
+  const asking = state.permissions.length > 0
+  useEffect(() => { if (!asking && !covered.current) composer.current?.focus() }, [app.activeId, state.status, asking, tabbed])
   const snapshot = useRef(app)
   snapshot.current = app
   /** The thread on screen, for a command to read. A copy: what it does with it stays its own. */
@@ -223,6 +226,13 @@ export function App({ api, load }: { api: Api; load?: Load }) {
     { id: 'info', title: 'Toggle info pane', key: 'mod+j', run: toggleInfo },
     { id: 'composer', title: 'Focus prompt', key: 'mod+l', run: () => composer.current?.focus() },
     { id: 'agents.restart', title: 'Restart background agents', run: restartAgents },
+    { id: 'close', title: tabbed ? 'Close tab' : 'Close window', key: 'mod+w', run: () => (tabbed ? tabs.close() : void api.closeWindow()) },
+    ...(tabs.open.length > 0 ? ['Chat', ...tabs.open.map((t) => t.title)].map((title, i) => ({
+      id: `tab.${i + 1}`, title: `Go to ${title}`, key: i < 9 ? `mod+${i + 1}` : undefined, run: () => tabs.go(i),
+    })) : []),
+    ...extensions.tabs.map(({ extension, tab, key }) => ({
+      id: `tab.open.${extension}.${tab.id}`, title: `Open ${tab.title.toLowerCase()}`, key, enabled: () => tabs.can, run: () => tabs.show(extension, tab.id),
+    })),
     { id: 'stop', title: 'Stop the agent', key: 'escape', enabled: () => running, run: () => void api.stop() },
     // Only from within the card, so that it cannot be a habit typed into the prompt. Never "always".
     {
@@ -240,7 +250,7 @@ export function App({ api, load }: { api: Api; load?: Load }) {
     ...extensions.list.map(({ name, disabled }) => ({
       id: `extension.toggle.${name}`, title: `${disabled ? 'Enable' : 'Disable'} extension: ${name}`, run: () => extensions.setDisabled(name, !disabled),
     })),
-  ], [extensions.commands, extensions.list, onScreen, api, running, saved, workspace, state.modes, thinking, choose, permission, once, askRemoveThread, askRemoveWorkspace, toggleSidebar, toggleInfo, app.deleted, restartAgents])
+  ], [tabbed, tabs.open, tabs.can, tabs.close, tabs.go, tabs.show, extensions.tabs, extensions.commands, extensions.list, onScreen, api, running, saved, workspace, state.modes, thinking, choose, permission, once, askRemoveThread, askRemoveWorkspace, toggleSidebar, toggleInfo, app.deleted, restartAgents])
 
   // An open overlay owns the keyboard and the menus, apart from what toggles it.
   const blocked = useCallback((id: string) => question !== null || (overlay !== null && id !== overlay), [overlay, question])
@@ -278,8 +288,20 @@ export function App({ api, load }: { api: Api; load?: Load }) {
       if (!event.repeat && twice(command.id, true)) return
       command.run()
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    // A tab has the keyboard: only a command's ⌘ or ⌃ key is the app's there, and it is taken before the tab hears it.
+    const inTab = (event: KeyboardEvent): boolean => event.target instanceof Element && event.target.closest('.tab-view') !== null
+    const early = (event: KeyboardEvent): void => {
+      if (!inTab(event) || !event.metaKey && !event.ctrlKey || !find(commands, event)) return
+      onKey(event)
+      event.stopPropagation()
+    }
+    const late = (event: KeyboardEvent): void => { if (!inTab(event)) onKey(event) }
+    window.addEventListener('keydown', early, true)
+    window.addEventListener('keydown', late)
+    return () => {
+      window.removeEventListener('keydown', early, true)
+      window.removeEventListener('keydown', late)
+    }
   }, [commands, blocked, twice])
 
   const send = (): void => {
@@ -333,6 +355,8 @@ export function App({ api, load }: { api: Api; load?: Load }) {
           {!sidebar && sidebarToggle}
           <div className="column">
             <h1>{threadTitle(state)}</h1>
+            {tabbed && permission && <button className="attention" onClick={() => tabs.go(0)}><LuCircleAlert className="attn" aria-hidden />Approval needed</button>}
+            <TabPills tabs={tabs} />
             {waiting.length > 0 && (
               <button className="attention" onClick={() => void api.openThread(waiting[0]!.id)}>
                 <LuCircleAlert className="attn" aria-hidden />
@@ -344,6 +368,9 @@ export function App({ api, load }: { api: Api; load?: Load }) {
             <LuPanelRight aria-hidden />
           </button>
         </header>
+        <TabViews tabs={tabs} extensions={extensions} />
+        {/* Still here, only hidden, so that the thread keeps its place. */}
+        <div className="chat" hidden={tabbed}>
         <Thread
           key={active} state={state} agent={app.agent}
           onChooseModel={() => setOverlay('models')} onRetry={(text) => { setProblem(null); void api.prompt(text) }}
@@ -351,7 +378,7 @@ export function App({ api, load }: { api: Api; load?: Load }) {
         {state.status === 'error' && (
           <div className="column retry"><button onClick={() => void (saved ? api.openThread(saved.id) : api.newThread(app.agent))}>Restart the agent</button></div>
         )}
-        {permission && (
+        {permission && !tabbed && (
           <div className="column dock">
             <PermissionCard
               key={permission.id} permission={permission}
@@ -436,6 +463,7 @@ export function App({ api, load }: { api: Api; load?: Load }) {
           </div>
         </form>
         {fresh && <div className="below"><Recent app={app} now={now} onOpen={(id) => void api.openThread(id)} /></div>}
+        </div>
       </main>
       {info && (
         <>

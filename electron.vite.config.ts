@@ -8,7 +8,7 @@ const csp: Plugin = {
   apply: 'build',
   transformIndexHtml: () => [{
     tag: 'meta',
-    attrs: { 'http-equiv': 'Content-Security-Policy', content: "default-src 'self'; script-src 'self' planflow-ext:; style-src 'self' 'unsafe-inline'; img-src 'self' data:" },
+    attrs: { 'http-equiv': 'Content-Security-Policy', content: "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' planflow-ext:; style-src 'self' 'unsafe-inline'; img-src 'self' data:" },
     injectTo: 'head-prepend',
   }],
 }

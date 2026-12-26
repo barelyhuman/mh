@@ -9,7 +9,7 @@ export interface Command {
   group?: string
   current?: boolean
   icon?: ComponentType<{ 'aria-hidden'?: boolean }>
-  /** "mod+k", "mod+shift+p" or "escape". mod is ⌘ on macOS, Ctrl elsewhere. */
+  /** "mod+k", "mod+shift+p", "ctrl+`" or "escape". mod is ⌘ on macOS, Ctrl elsewhere. */
   key?: string
   enabled?: () => boolean
   run: () => void
@@ -23,8 +23,8 @@ export function matches(binding: string, event: Keys, mac = isMac()): boolean {
   const parts = binding.split('+')
   const key = parts.pop()!
   return event.key.toLowerCase() === key
-    && (mac ? event.metaKey : event.ctrlKey) === parts.includes('mod')
-    && !(mac ? event.ctrlKey : event.metaKey)
+    && event.metaKey === (mac && parts.includes('mod'))
+    && event.ctrlKey === (parts.includes('ctrl') || (!mac && parts.includes('mod')))
     && event.shiftKey === parts.includes('shift')
     && !event.altKey
 }
@@ -39,5 +39,5 @@ export function search(commands: Command[], query: string): Command[] {
 }
 
 export function label(key: string): string {
-  return key.split('+').map((p) => ({ mod: '⌘', shift: '⇧', escape: 'esc', enter: '↵' })[p] ?? p.toUpperCase()).join('')
+  return key.split('+').map((p) => ({ ctrl: '⌃', mod: '⌘', shift: '⇧', escape: 'esc', enter: '↵' })[p] ?? p.toUpperCase()).join('')
 }

@@ -32,6 +32,12 @@ const api: Api = {
   },
   callExtension: (name, version, handler, args) => ipcRenderer.invoke('extensions:call', name, version, handler, args),
   setExtensionDisabled: (name, disabled) => ipcRenderer.invoke('extensions:disable', name, disabled),
+  onExtensionEvent: (listener) => {
+    const handle = (_event: IpcRendererEvent, name: string, version: number, event: string, args: unknown[]): void => listener(name, version, event, args)
+    ipcRenderer.on('extensions:event', handle)
+    return () => ipcRenderer.removeListener('extensions:event', handle)
+  },
+  closeWindow: () => ipcRenderer.invoke('window:close'),
   prompt: (text) => ipcRenderer.invoke('prompt:send', text),
   stop: () => ipcRenderer.invoke('turn:stop'),
   answer: (id, option) => ipcRenderer.invoke('permission:answer', id, option),

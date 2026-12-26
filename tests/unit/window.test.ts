@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { enabled, menuTemplate } from '../../src/main/menu'
-import { background, safeMode, saveBounds, savedBounds, textMenu } from '../../src/main/window'
+import { background, permitted, safeMode, saveBounds, savedBounds, textMenu } from '../../src/main/window'
 import { initialState, type AppState } from '../../src/shared/thread'
 
 type Item = { id?: string; label?: string; role?: string; submenu?: Item[]; click?: (item: unknown, window: unknown, event: unknown) => void }
@@ -69,6 +69,11 @@ describe('window', () => {
     expect(await safeMode(['app'], 'darwin', not)).toBe(false)
     expect(await safeMode(['app'], 'darwin', async () => '')).toBe(false)
     expect(await safeMode(['app'], 'linux', held)).toBe(false)
+  })
+
+  it('lets a page write the clipboard, and ask for nothing else', () => {
+    expect(permitted('clipboard-sanitized-write')).toBe(true)
+    expect(['clipboard-read', 'media', 'geolocation', 'notifications', 'openExternal'].filter(permitted)).toEqual([])
   })
 
   it('paints the page’s own colour before the page', () => {

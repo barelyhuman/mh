@@ -63,7 +63,7 @@ Rules
 | Chat, composer, thread list | Editor tab |
 | Command palette and keybindings | Review tab |
 | ACP connection, stop, permission prompts | Worktrees |
-| Extension loader, safe mode | |
+| Extension loader, safe mode | Terminal tab |
 | The agent daemon | |
 
 Bundled extensions use the same API as mine and can be turned off. To change how one works, edit its source.
@@ -117,13 +117,13 @@ export default function activate(app: PlanFlowMain) {
 }
 ```
 
-- **So far:** `commands`, `rowActions` on `thread` rows, and `main.ts` with `handle`; `app.git` and `diff.file` rows come with the Review tab. The types are in `src/shared/extension.ts`, imported as `import type … from 'planflow'`. Nothing else can be imported into `ui.tsx` until views need React.
+- **So far:** `commands`, `rowActions` on `thread` rows, `tabs` (a plain DOM `mount`), and `main.ts` with `handle`, `emit`, `require` and `resolve`; `app.git` and `diff.file` rows come with the Review tab. The types are in `src/shared/extension.ts`, imported as `import type … from 'planflow'`. `ui.tsx` can bundle packages it can resolve; React views wait for the Plan tab. Bundled extensions live in `resources/extensions` and win over a folder of the same name.
 - **Processes:** each `main.ts` runs in a process of its own, so a crash takes neither the app nor the agents with it.
 - **Live reload:** saving a file rebuilds and reloads that extension only. Everything it registered is removed first.
 - **Failure:** a crash in an extension's view or command shows its name and a Disable button. Start with ⇧ held to load none.
 - **Self-knowledge:** the API types, this document and two examples ship where the agent can read them. "New extension" opens a thread in the extensions folder.
 - **Versioning:** `apiVersion` in the manifest; a mismatch disables the extension with a message.
-- **Trust:** extensions run with my full permissions. Only my folder loads automatically; a project's extensions ask first.
+- **Trust:** extensions run with my full permissions, and are not walled off from each other or from the app: any `ui.tsx` can send a prompt, answer a permission request or call another extension, the terminal's shell included. So whatever can write to the extensions folder can do all of that. Only my folder loads automatically; a project's extensions ask first.
 
 ## 6. Build order
 1. Window, layout, palette, one prompt to Claude streamed in *(done)*
@@ -131,7 +131,7 @@ export default function activate(app: PlanFlowMain) {
    - Model picker: agent, model and thinking level, with search *(done)*
 2. Loader and live reload, with `commands` and `rowActions` *(done)*
 3. The agent writes a row action from inside the app
-4. Plan tab, adding `tabs`, `composer` and `beforeSend`
+4. Plan tab, adding `composer` and `beforeSend` (`tabs` came with the terminal)
 5. Editor and Review tabs, adding `info`
 6. Worktrees
 

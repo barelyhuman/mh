@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, net, protocol, screen, shell, utilityProcess } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, net, protocol, screen, session, shell, utilityProcess } from 'electron'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -8,7 +8,7 @@ import { Extensions, SCHEME, type Child } from './extensions'
 import { daemonId, spawnDaemon } from './launch'
 import { enabled, menuTemplate } from './menu'
 import { socketPath } from './protocol'
-import { background, safeMode, saveBounds, savedBounds, textMenu } from './window'
+import { background, permitted, safeMode, saveBounds, savedBounds, textMenu } from './window'
 import { initialApp, type AppState } from '../shared/thread'
 
 if (process.env['PLANFLOW_USER_DATA']) app.setPath('userData', process.env['PLANFLOW_USER_DATA'])
@@ -59,9 +59,12 @@ let extensions: Extensions | null = null
 
 async function startExtensions(): Promise<void> {
   extensions = new Extensions({
-    dir: join(root, 'extensions'), cache: join(root, 'cache', 'extensions'), settings: join(root, 'extensions.json'),
+    dir: join(root, 'extensions'), bundled: here('../../resources/extensions'), app: here('../..'), cache: join(root, 'cache', 'extensions'), settings: join(root, 'extensions.json'),
     safe: await safeMode(process.argv, process.platform), build: buildExtension, fork,
     onChange: (state) => { if (window && !window.isDestroyed()) window.webContents.send('extensions', state) },
+    onEvent: (name, version, event, args) => {
+      if (window && !window.isDestroyed()) window.webContents.send('extensions:event', name, version, event, args)
+    },
   })
   await extensions.start()
 }
@@ -74,6 +77,8 @@ let held: string | null = null
 /** From the menu bar, which on macOS outlives the window. */
 function send(command: string, byKey = false): void {
   if (window && !window.isDestroyed()) return window.webContents.send('command', command, byKey)
+  // Nothing is left to close, and opening a window to do it would be absurd.
+  if (command === 'close') return
   held = command
   createWindow()
 }
@@ -94,6 +99,13 @@ function createWindow(): void {
   })
   const opened = window
   opened.on('close', () => saveBounds(boundsFile, opened.getNormalBounds()))
+  // What a page had running in an extension ends with the page.
+  opened.on('closed', () => void extensions?.reload())
+  let loaded = false
+  opened.webContents.on('did-finish-load', () => {
+    if (loaded) void extensions?.reload()
+    loaded = true
+  })
   opened.webContents.on('context-menu', (_event, params) => {
     const items = textMenu(params, (url) => clipboard.writeText(url))
     if (items.length) Menu.buildFromTemplate(items).popup({ window: opened })
@@ -130,6 +142,7 @@ const forwarded = {
   'option:set': 'setOption',
 }
 for (const [channel, method] of Object.entries(forwarded)) ipcMain.handle(channel, (_event, ...args: unknown[]) => daemon.call(method, ...args))
+ipcMain.handle('window:close', (event) => BrowserWindow.fromWebContents(event.sender)?.close())
 ipcMain.handle('agents:restart', () => daemon.restart())
 ipcMain.handle('extensions:get', () => extensions?.state() ?? { safe: false, list: [] })
 ipcMain.handle('extensions:call', (_event, name: unknown, version: unknown, handler: unknown, args: unknown) => {
@@ -149,6 +162,8 @@ void app.whenReady().then(() => {
   nativeTheme.on('updated', () => {
     if (window && !window.isDestroyed()) window.setBackgroundColor(background(nativeTheme.shouldUseDarkColors))
   })
+  session.defaultSession.setPermissionRequestHandler((_contents, permission, done) => done(permitted(permission)))
+  session.defaultSession.setPermissionCheckHandler((_contents, permission) => permitted(permission))
   protocol.handle(SCHEME, async (request) => {
     const file = extensions?.file(new URL(request.url).pathname)
     if (!file) return new Response(null, { status: 404 })

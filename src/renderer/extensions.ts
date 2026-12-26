@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Api } from '../shared/api'
-import type { Command, ExtensionsState, PlanFlow, RowAction } from '../shared/extension'
+import type { Command, ExtensionsState, PlanFlow, RowAction, Tab } from '../shared/extension'
 
 export type Load = (url: string) => Promise<{ default?: unknown }>
 const importModule: Load = (url) => import(/* @vite-ignore */ url)
@@ -10,6 +10,8 @@ interface Registered {
   version: number
   commands: Command[]
   rows: RowAction[]
+  tabs: Tab[]
+  listeners: Map<string, Set<(...args: unknown[]) => void>>
   /** Set once activation succeeds: nothing is offered before then. */
   live: boolean
 }
@@ -28,6 +30,8 @@ export interface Extensions {
   list: ExtensionsState['list']
   commands: (Owned<Command> & { run: (context: Parameters<Command['run']>[0]) => void })[]
   rows: (Owned<RowAction> & { run: (row: Parameters<RowAction['run']>[0]) => void })[]
+  tabs: { extension: string; version: number; tab: Tab; key?: string }[]
+  report: (extension: string, error: unknown) => void
   problems: Problem[]
   dismiss: (id: string) => void
   setDisabled: (name: string, disabled: boolean) => void
@@ -70,6 +74,18 @@ export function useExtensions(api: Api, reserved: string[], load: Load = importM
     return off
   }, [api])
 
+  useEffect(() => api.onExtensionEvent((name, version, event, args) => {
+    const registered = registry.current.get(name)
+    if (registered?.version !== version) return
+    for (const listener of registered.listeners.get(event) ?? []) {
+      try {
+        listener(...args)
+      } catch (error) {
+        report(name, error)
+      }
+    }
+  }), [api, report])
+
   useEffect(() => {
     const wanted = new Map(state.list.filter((e) => e.url && !e.disabled).map((e) => [e.name, e]))
     // Everything an old version registered goes before the new one registers anything.
@@ -81,12 +97,12 @@ export function useExtensions(api: Api, reserved: string[], load: Load = importM
     }
     for (const [name, { url, version }] of wanted) {
       if (registry.current.has(name)) continue
-      const mine: Registered = { version, commands: [], rows: [], live: false }
+      const mine: Registered = { version, commands: [], rows: [], tabs: [], listeners: new Map(), live: false }
       registry.current.set(name, mine)
       const current = (): boolean => registry.current.get(name) === mine
-      const add = <T extends { id: string; title: string; run: unknown }>(into: T[], item: T): void => {
-        if (!item || typeof item.id !== 'string' || typeof item.title !== 'string' || typeof item.run !== 'function') {
-          throw new Error('An action needs an id, a title and a run function.')
+      const add = <T extends { id: string; title: string }>(into: T[], item: T, does: 'run' | 'mount' = 'run'): void => {
+        if (!item || typeof item.id !== 'string' || typeof item.title !== 'string' || typeof (item as unknown as Record<string, unknown>)[does] !== 'function') {
+          throw new Error(does === 'run' ? 'An action needs an id, a title and a run function.' : 'A tab needs an id, a title and a mount function.')
         }
         if (into.some((other) => other.id === item.id)) throw new Error(`Two actions are called “${item.id}”.`)
         into.push(item)
@@ -100,7 +116,15 @@ export function useExtensions(api: Api, reserved: string[], load: Load = importM
             add(mine.rows, action)
           },
         },
-        main: { call: (handler, ...args) => api.callExtension(name, version, handler, args) },
+        tabs: { add: (tab) => add(mine.tabs, tab, 'mount') },
+        main: {
+          call: (handler, ...args) => api.callExtension(name, version, handler, args),
+          on: (event, listener) => {
+            const heard = mine.listeners.get(event) ?? new Set()
+            mine.listeners.set(event, heard.add(listener))
+            return () => void heard.delete(listener)
+          },
+        },
       }
       void load(url!)
         .then((module) => {
@@ -120,6 +144,7 @@ export function useExtensions(api: Api, reserved: string[], load: Load = importM
     const commands: Extensions['commands'] = []
     const rows: Extensions['rows'] = []
     const clashes: Problem[] = []
+    const tabs: Extensions['tabs'] = []
     const taken = new Set([...reserved, ...SYSTEM].map(normal))
     const rowKeys = new Set<string>()
     const attempt = (extension: string, run: () => unknown): void => {
@@ -128,16 +153,30 @@ export function useExtensions(api: Api, reserved: string[], load: Load = importM
     const refuse = (extension: string, title: string, why: string): void => {
       clashes.push({ id: `${extension}:${title}:${why}`, extension, text: `“${title}” has no key: ${why}` })
     }
-    for (const [name, registered] of [...registry.current].sort(([a], [b]) => a.localeCompare(b))) {
+    const bundled = new Set(state.list.filter((e) => e.bundled).map((e) => e.name))
+    const claim = (name: string, title: string, wanted: string | undefined): string | undefined => {
+      if (!wanted) return undefined
+      const key = normal(wanted)
+      // matches() does not look at other modifiers: "mod+alt+c" would be heard as ⌘C.
+      // Control belongs to text fields and the terminal, so only what ships with the app takes it.
+      const own = bundled.has(name) ? ['mod', 'shift', 'ctrl'] : ['mod', 'shift']
+      const parts = key.split('+').slice(0, -1)
+      if (parts.some((part) => !own.includes(part))) refuse(name, title, `${wanted} uses more than mod and shift.`)
+      else if (taken.has(key)) refuse(name, title, `${wanted} is taken.`)
+      else if (!parts.includes('mod') && !parts.includes('ctrl')) refuse(name, title, `${wanted} has no mod.`)
+      else {
+        taken.add(key)
+        return key
+      }
+      return undefined
+    }
+    // Built-ins win: what ships with the app is served first, then the rest by name.
+    const rank = (name: string): number => (bundled.has(name) ? 0 : 1)
+    for (const [name, registered] of [...registry.current].sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b))) {
       if (!registered.live) continue
+      for (const tab of registered.tabs) tabs.push({ extension: name, version: registered.version, tab, key: claim(name, tab.title, tab.key) })
       for (const command of registered.commands) {
-        let key = command.key ? normal(command.key) : undefined
-        // matches() does not look at other modifiers: "mod+alt+c" would be heard as ⌘C.
-        const foreign = key?.split('+').slice(0, -1).some((part) => part !== 'mod' && part !== 'shift')
-        if (foreign) { refuse(name, command.title, `${command.key} uses more than mod and shift.`); key = undefined }
-        else if (key && taken.has(key)) { refuse(name, command.title, `${command.key} is taken.`); key = undefined }
-        else if (key && !key.split('+').includes('mod')) { refuse(name, command.title, `${command.key} has no mod.`); key = undefined }
-        else if (key) taken.add(key)
+        const key = claim(name, command.title, command.key)
         commands.push({ extension: name, action: command, key, run: (context) => attempt(name, () => command.run(context)) })
       }
       for (const action of registered.rows) {
@@ -148,7 +187,7 @@ export function useExtensions(api: Api, reserved: string[], load: Load = importM
         rows.push({ extension: name, action, key, run: (row) => attempt(name, () => action.run(row)) })
       }
     }
-    return { commands, rows, clashes }
+    return { commands, rows, tabs, clashes }
   // The reserved keys never change while the app runs.
   }, [changes, reserved.join(' '), report])
 
@@ -169,7 +208,7 @@ export function useExtensions(api: Api, reserved: string[], load: Load = importM
   }
 
   return {
-    safe: state.safe, list: state.list, commands: built.commands, rows: built.rows, problems,
+    safe: state.safe, list: state.list, commands: built.commands, rows: built.rows, tabs: built.tabs, report, problems,
     dismiss,
     setDisabled: (name, disabled) => void api.setExtensionDisabled(name, disabled),
   }

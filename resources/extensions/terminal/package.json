@@ -1,0 +1,1 @@
+{ "name": "terminal", "apiVersion": 1, "ui": "ui.tsx", "main": "main.ts" }

@@ -58,7 +58,7 @@ One family: **Lucide**, imported from [`react-icons/lu`](https://react-icons.git
 | Show or hide the sidebar | `LuPanelLeft` |
 | Go to | `LuArrowRight` |
 | More actions on a row | `LuEllipsis` |
-| Dismiss a notice | `LuX` |
+| Dismiss a notice, close a tab | `LuX` |
 
 ## Composer
 One text field, two shapes:
@@ -116,6 +116,16 @@ One text field, two shapes:
 - An action's key is one plain character, heard only while its row has focus. A command's key needs ⌘.
 - A failure is a notice above the composer, never in the thread: `LuCircleX`, the extension's name, what it said, Disable and dismiss. One per failure; a long message scrolls.
 - Every extension can be turned off and on from ⌘K. Safe mode says so above the composer.
+
+## Tabs
+- Pills appear in the header row only while the thread has a tab: Chat first, each other one with its own close button. ⌘1–9 go to them and ⌘W closes the one on screen.
+- A tab belongs to its thread and stays running while you are elsewhere.
+- While a tab covers the chat, a pending approval shows in the header as "Approval needed".
+- A tab has the keyboard: only the app's ⌘ shortcuts and ⌃` are taken there, so Escape and ⌃C reach the program.
+- ⌃` opens the thread's terminal.
+
+## Terminal
+Ghostty's parser with its own canvas, in the window's background and text colours, 12 monospaced, no blinking cursor. It takes the colours it was opened with.
 
 ## Accessibility
 - A hidden live region says when a turn ends, fails or needs approval. It never repeats replies.
