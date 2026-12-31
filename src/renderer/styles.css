@@ -45,6 +45,7 @@ svg { flex: none; width: 1em; height: 1em; font-size: 14px; }
 /* The wrapper has the width; it gives way before the conversation gets too narrow. */
 .pane { width: 216px; flex: 0 1 auto; min-width: 160px; display: flex; }
 .pane:has(> .info) { width: 232px; min-width: 184px; }
+.pane:has(> .sidechat) { width: 320px; min-width: 200px; }
 aside { flex: 1; min-width: 0; padding: 0 8px 16px; overflow: auto; }
 .sidebar { background: var(--side); }
 /* A 1px line that is 9px to grab. */
@@ -74,6 +75,18 @@ header button { -webkit-app-region: no-drag; white-space: nowrap; }
 /* A short conversation sits just above the composer. */
 .thread .column > :first-child { margin-top: auto; }
 .thread .column > * { flex: none; }
+/* A side chat says where its moved part came from, and where its own turns begin. */
+.side-context { padding: 0 14px; }
+.moved { margin-bottom: 8px; font-size: 12px; color: var(--grey); overflow-wrap: anywhere; }
+.context-card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.context-segment + .context-segment { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.context-role { display: block; margin-bottom: 2px; font-size: 11px; color: var(--grey); }
+.context-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.side-start { display: flex; align-items: center; gap: 8px; padding: 0 14px; font-size: 12px; color: var(--grey); }
+.side-start::after { content: ''; flex: 1; border-top: 1px solid var(--line); }
+/* A floating action beside a native text selection, as in Cursor. */
+.selection-action { position: fixed; z-index: 4; display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 2px 10px; font-size: 12px; white-space: nowrap; background: var(--card); border: 1px solid var(--strong); border-radius: 6px; -webkit-app-region: no-drag; }
+.selection-action svg { font-size: 13px; }
 .user { white-space: pre-wrap; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px 14px; overflow-wrap: anywhere; }
 .markdown, .notice, .tool { padding: 0 14px; }
 .markdown { overflow-wrap: anywhere; }
@@ -176,6 +189,20 @@ main[data-fresh] .composer textarea { padding-top: 14px; }
 .recent span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .recent small { flex: none; color: var(--grey); font-size: 12px; }
 
+/* Side chat pane, reusing the right-hand panel slot. */
+.sidechat { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.side-head { height: 48px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 12px; -webkit-app-region: drag; }
+.side-head h2 { flex: 1; min-width: 0; font-size: 13px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.side-head button { -webkit-app-region: no-drag; }
+.sidechat .thread .column { padding-left: 10px; padding-right: 10px; }
+.sidechat .composer.column { padding: 0 10px 12px; }
+.sidechat .side-dock { padding: 0 10px 8px; min-height: 0; }
+.sidechat .column:has(> .undo), .sidechat .retry { padding-left: 10px; padding-right: 10px; }
+.sidechat .picker { width: min(340px, 100%); }
+.sidechat .composer .controls > .model { min-width: 0; }
+.sidechat .composer .controls > .send { margin-left: auto; }
+.sidechat .composer textarea { padding-left: 10px; padding-right: 10px; }
+
 /* Sidebar */
 .sidebar section { margin-bottom: 8px; }
 .sidebar section .empty { font-size: 12px; padding: 0 8px; }
@@ -204,6 +231,8 @@ main[data-fresh] .composer textarea { padding-top: 14px; }
 .line:hover .trail, .line:focus-within .trail { visibility: hidden; }
 /* Room for it, so it never covers a title. */
 .row:hover .thread-link, .row:focus-within .thread-link, .heading:hover h3, .heading:focus-within h3 { padding-right: 30px; }
+/* A side chat sits under the thread it came from. */
+.row[data-side] .mark { color: var(--grey); }
 .heading:hover h3:has(+ .actions > :nth-child(2)), .heading:focus-within h3:has(+ .actions > :nth-child(2)) { padding-right: 56px; }
 .row:hover .trail, .row:focus-within .trail { display: none; }
 
@@ -269,6 +298,7 @@ main[data-fresh] .composer textarea { padding-top: 14px; }
 }
 @media (max-width: 900px) {
   .pane, .pane:has(> .info) { width: 184px; }
+  .pane:has(> .sidechat) { width: 280px; min-width: 200px; }
 }
 main[data-fresh] .retry { display: flex; justify-content: center; }
 main[data-fresh] .thread .notice { align-self: center; }

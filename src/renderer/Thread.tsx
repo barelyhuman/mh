@@ -1,6 +1,6 @@
-import { useLayoutEffect, useRef } from 'react'
+import { Fragment, useLayoutEffect, useRef } from 'react'
 import { LuCircleX, LuLoaderCircle } from 'react-icons/lu'
-import { AGENTS, type AgentName, type Item, type ThreadState } from '../shared/thread'
+import { AGENTS, contextRole, type AgentName, type ContextSegment, type Item, type ThreadState } from '../shared/thread'
 import { Markdown } from './Markdown'
 
 type Tool = Extract<Item, { kind: 'tool' }>
@@ -19,7 +19,7 @@ function ToolStatus({ item, live, waiting }: { item: Tool; live: boolean; waitin
 function ToolRow({ item, live, waiting }: { item: Tool; live: boolean; waiting: boolean }) {
   const done = item.status === 'completed'
   return (
-    <div className="tool" data-status={item.status}>
+    <div className="tool" data-status={item.status} data-item-id={item.id} data-item-kind="tool">
       {item.verb && <span className="verb">{item.verb}</span>}
       <code>{item.verb ? item.target : item.title}</code>
       {/* Only once it happened: an agent sends the change before it is approved. */}
@@ -38,7 +38,7 @@ function SignIn({ item, agent, onChooseModel, onRetry }: FailureProps) {
   const provider = item.signIn?.provider
   const name = provider ? provider[0]!.toUpperCase() + provider.slice(1) : null
   return (
-    <section className="failure" role="group" aria-label="Sign-in failed">
+    <section className="failure" role="group" aria-label="Sign-in failed" data-item-id={item.id} data-item-kind="notice">
       <div className="ask"><LuCircleX aria-hidden /><h2>{AGENTS[agent]} could not sign in{name ? ` to ${name}` : ''}</h2></div>
       <p>Log in again, or choose another model.</p>
       {agent === 'pi' && provider && <pre className="detail">pi auth login {provider}</pre>}
@@ -53,14 +53,20 @@ function SignIn({ item, agent, onChooseModel, onRetry }: FailureProps) {
   )
 }
 
+interface Side { parentTitle: string; context: ContextSegment[] }
+
 interface Props {
   state: ThreadState
   agent: AgentName
   onChooseModel: () => void
   onRetry: (text: string) => void
+  /** A side chat shows where its moved context came from. */
+  side?: Side
+  /** Marks the main conversation, the only one text can be selected in. */
+  main?: boolean
 }
 
-export function Thread({ state, agent, onChooseModel, onRetry }: Props) {
+export function Thread({ state, agent, onChooseModel, onRetry, side, main = false }: Props) {
   const scroller = useRef<HTMLDivElement>(null)
   const pinned = useRef(true)
 
@@ -73,33 +79,49 @@ export function Thread({ state, agent, onChooseModel, onRetry }: Props) {
   const lastPrompt = state.items.findLastIndex((i) => i.kind === 'user')
   const asked = state.items[lastPrompt]
 
+  const renderItem = (item: Item, at: number) => {
+    if (item.kind === 'user') return <div className="user" data-item-id={item.id} data-item-kind="user" dir="auto">{item.text}</div>
+    if (item.kind === 'agent') return <div className="agent markdown" data-item-id={item.id} data-item-kind="agent"><Markdown text={item.text} /></div>
+    if (item.kind === 'tool') {
+      return <ToolRow item={item} live={state.status === 'running' && at > lastPrompt} waiting={state.permissions.length > 0} />
+    }
+    if (!item.signIn) return <p className="notice" data-item-id={item.id} data-item-kind="notice">{item.text}</p>
+    // Only the latest failure can be acted on.
+    const latest = at === state.items.length - 1 && state.status === 'ready'
+    return (
+      <SignIn
+        item={item} agent={agent}
+        onChooseModel={latest ? onChooseModel : undefined}
+        onRetry={latest && asked?.kind === 'user' ? () => onRetry(asked.text) : undefined}
+      />
+    )
+  }
+
   return (
     <div
-      className="thread" ref={scroller}
+      className="thread" ref={scroller} data-main={main || undefined}
       onScroll={(e) => {
         const el = e.currentTarget
         pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40
       }}
     >
       <div className="column">
-        {state.items.length === 0 && state.status === 'ready' && <p className="empty">What should we work on?</p>}
-        {state.items.map((item, at) => {
-          if (item.kind === 'user') return <div key={item.id} className="user" dir="auto">{item.text}</div>
-          if (item.kind === 'agent') return <div key={item.id} className="agent markdown"><Markdown text={item.text} /></div>
-          if (item.kind === 'tool') {
-            return <ToolRow key={item.id} item={item} live={state.status === 'running' && at > lastPrompt} waiting={state.permissions.length > 0} />
-          }
-          if (!item.signIn) return <p key={item.id} className="notice">{item.text}</p>
-          // Only the latest failure can be acted on.
-          const latest = at === state.items.length - 1 && state.status === 'ready'
-          return (
-            <SignIn
-              key={item.id} item={item} agent={agent}
-              onChooseModel={latest ? onChooseModel : undefined}
-              onRetry={latest && asked?.kind === 'user' ? () => onRetry(asked.text) : undefined}
-            />
-          )
-        })}
+        {side && side.context.length > 0 && (
+          <section className="side-context" aria-label="Side chat context">
+            <p className="moved" role="note">Moved from “{side.parentTitle}”</p>
+            <div className="context-card">
+              {side.context.map((segment, i) => (
+                <div className="context-segment" key={i}>
+                  <span className="context-role">{contextRole(segment.kind)}</span>
+                  <p className="context-text" dir="auto">{segment.text}</p>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+        {state.items.length === 0 && state.status === 'ready' && !side && <p className="empty">What should we work on?</p>}
+        {side && side.context.length > 0 && state.items.length > 0 && <p className="side-start">Side chat</p>}
+        {state.items.map((item, at) => <Fragment key={item.id}>{renderItem(item, at)}</Fragment>)}
         {state.status === 'starting' && (
           <p className="notice" role={state.queued ? 'status' : undefined}>{state.queued ? 'Starting the agent. Your message goes next.' : 'Starting the agent…'}</p>
         )}

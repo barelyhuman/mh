@@ -2,7 +2,7 @@ import { chmodSync, mkdirSync, rmSync } from 'node:fs'
 import { createServer, type Socket } from 'node:net'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { AGENTS, type AgentName, type AppState } from '../shared/thread'
+import { AGENTS, type AgentName, type AppState, type ContextSegment } from '../shared/thread'
 import type { AgentCommands } from './agent'
 import { lines, PROTOCOL, socketPath, type Hello } from './protocol'
 import { Store } from './store'
@@ -66,12 +66,19 @@ export async function serve({ root, commands, id, threads: options, onExit }: Se
     newThread: (name, workspace) => threads.newThread(agent(name), typeof workspace === 'string' ? workspace : undefined),
     removeThread: (thread) => threads.removeThread(String(thread)),
     restoreThread: () => threads.restoreThread(),
+    sideChat: (segments) => threads.sideChat(Array.isArray(segments) ? segments as ContextSegment[] : []),
     // Not awaited: the turn is followed through the state.
     prompt: (text) => { if (typeof text === 'string') void threads.active?.prompt(text) },
     stop: () => threads.active?.stop(),
     answer: (permission, option) => threads.active?.answer(String(permission), String(option)),
     setMode: (mode) => threads.active?.setMode(String(mode)),
     setOption: (kind, value) => (kind === 'model' || kind === 'thinking' ? threads.setOption(kind, String(value)) : null),
+    sidePrompt: (text) => { if (typeof text === 'string') void threads.side?.prompt(text) },
+    sideStop: () => threads.side?.stop(),
+    sideAnswer: (permission, option) => threads.side?.answer(String(permission), String(option)),
+    sideSetMode: (mode) => threads.side?.setMode(String(mode)),
+    sideSetOption: (kind, value) => (kind === 'model' || kind === 'thinking' ? threads.setSideOption(kind, String(value)) : null),
+    closeSideChat: () => threads.closeSideChat(),
     shutdown: () => { setImmediate(() => void close().then(onExit)) },
   }
 

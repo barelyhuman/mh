@@ -177,7 +177,39 @@ describe('the daemon', () => {
     const { client: a } = await started()
     await expect(a.call('nonsense')).rejects.toThrow('Unknown request')
     await a.call('mode', 'x').catch(() => {})
-    for (const method of ['setMode', 'setOption', 'newThread', 'openWorkspace', 'removeWorkspace', 'removeThread', 'restoreThread', 'busy']) await a.call(method)
+    for (const method of ['setMode', 'setOption', 'newThread', 'openWorkspace', 'removeWorkspace', 'removeThread', 'restoreThread', 'busy', 'closeSideChat', 'sideStop']) await a.call(method)
+  })
+
+  it('opens a side chat in the right pane from the selected excerpt', async () => {
+    const { client: a } = await started()
+    await a.call('prompt', 'hello')
+    const parent = await until(a, (s) => s.thread.status === 'ready' && s.thread.items.length === 2)
+    const context = [
+      { kind: 'user', text: 'hello' },
+      { kind: 'agent', text: 'You said: hello' },
+    ]
+    await a.call('sideChat', context)
+    const after = await until(a, (s) => Boolean(s.sideChat))
+    expect(after.activeId).toBe(parent.activeId)
+    expect(after.thread.items).toEqual(parent.thread.items)
+    expect(after.sideChat).toMatchObject({ parentId: parent.activeId, context, thread: { items: [] } })
+    expect(after.workspaces[0]!.threads.find((t) => t.id === after.sideChat!.id)).toMatchObject({
+      parentId: parent.activeId, title: expect.stringMatching(/^Side chat: /),
+    })
+    await a.call('sidePrompt', 'why?')
+    const answered = await until(a, (s) => s.sideChat?.thread.items.some((i) => i.kind === 'agent') ?? false)
+    expect(answered.sideChat!.thread.items.at(-1)).toMatchObject({ text: expect.stringContaining('User: hello') })
+    await a.call('sideStop')
+    await a.call('sideAnswer', 'none', 'none')
+    await a.call('sideSetMode', 'plan')
+    await until(a, (s) => s.sideChat?.thread.mode === 'plan')
+    expect(await a.call('sideSetOption', 'model', 'acme/deep')).toBeNull()
+    const before = await state(a)
+    await a.call('sideChat', 'not a list')
+    expect((await state(a)).sideChat).toEqual(before.sideChat)
+    await a.call('closeSideChat')
+    await until(a, (s) => s.sideChat === null)
+    expect((await state(a)).activeId).toBe(parent.activeId)
   })
 
   it('gives up with a reason when nothing starts', async () => {

@@ -23,6 +23,7 @@ mise trust && mise install && pnpm install && pnpm dev   # install and open the 
 
 - **Prompt an agent.** New threads use pi; the button under the prompt (⌘⇧M) picks the agent, model and thinking level, with search. Before the first prompt you can switch the agent there; afterwards it offers a new thread instead, as a thread keeps its agent. Model and level can change at any time between turns, are kept with the thread, and carry to new threads.
 - **Approve tool calls.** Permission requests arrive as a card docked above the composer; `⌘↵` allows once.
+- **Take a tangent.** Select text in the conversation, then press **Move to side chat** in the popover beside it (or use ⌘K → “Move selection to side chat”). The side chat opens in the right pane beside the thread; selecting more text adds it to the same side chat, whose agent receives the moved excerpts as context. The parent thread stays whole. Closing the pane saves it; the side chat stays nested under its parent in the sidebar.
 - **Resume work.** Threads are saved per workspace in `~/.planflow/planflow.db`; the app starts in its home workspace, `~/.planflow/workspace`, and the composer selector (`⌘O`) switches folders. Set `PLANFLOW_HOME` to use another location.
 - **Navigate from the keyboard.** Command palette `⌘K`, sidebar `⌘B`, info pane `⌘J`.
 - **Read what the agent did.** Tool calls are one row each — verb, target, line counts — and replies render markdown.

@@ -60,6 +60,27 @@ describe('pi threads', () => {
     expect(settingsNow()).toBe(settings)
   })
 
+  it('answers from the part of a conversation moved into a side chat, leaving the parent whole', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'planflow-eval-home-'))
+    const app = await launch(root)
+    try {
+      await app.threads.active!.prompt('The code word is otter. Reply only: noted.')
+      const parentId = app.threads.state().activeId!
+      const selected = app.threads.state().thread.items
+        .flatMap((item) => item.kind === 'user' || item.kind === 'agent' ? [{ kind: item.kind, text: item.text }] : [])
+      await app.threads.sideChat(selected)
+      expect(app.threads.state().activeId).toBe(parentId)
+      expect(app.threads.state().sideChat).not.toBeNull()
+      await app.threads.side!.prompt('What is the code word? Reply with just the word.')
+      expect(app.threads.state().sideChat!.thread.items.at(-1)).toMatchObject({ kind: 'agent', text: expect.stringMatching(/otter/i) })
+
+      await app.threads.active!.prompt('What is the code word? Reply with just the word.')
+      expect(app.threads.state().thread.items.at(-1)).toMatchObject({ kind: 'agent', text: expect.stringMatching(/otter/i) })
+    } finally {
+      app.quit()
+    }
+  })
+
   it('remembers a code word after a restart', async () => {
     const root = mkdtempSync(join(tmpdir(), 'planflow-eval-home-'))
     const first = await launch(root)

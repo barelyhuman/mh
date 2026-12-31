@@ -101,8 +101,9 @@ ipcMain.handle('workspace:browse', async () => {
 /** Requests the daemon answers as they are. */
 const forwarded = {
   'workspace:remove': 'removeWorkspace', 'thread:open': 'openThread', 'thread:new': 'newThread', 'thread:remove': 'removeThread',
-  'thread:restore': 'restoreThread', 'prompt:send': 'prompt', 'turn:stop': 'stop', 'permission:answer': 'answer', 'mode:set': 'setMode',
-  'option:set': 'setOption',
+  'thread:restore': 'restoreThread', 'thread:sidechat': 'sideChat', 'prompt:send': 'prompt', 'turn:stop': 'stop', 'permission:answer': 'answer', 'mode:set': 'setMode',
+  'option:set': 'setOption', 'sidechat:prompt': 'sidePrompt', 'sidechat:stop': 'sideStop', 'sidechat:answer': 'sideAnswer',
+  'sidechat:mode': 'sideSetMode', 'sidechat:option': 'sideSetOption', 'sidechat:close': 'closeSideChat',
 }
 for (const [channel, method] of Object.entries(forwarded)) ipcMain.handle(channel, (_event, ...args: unknown[]) => daemon.call(method, ...args))
 ipcMain.handle('agents:restart', () => daemon.restart())

@@ -24,6 +24,14 @@ All colours are variables in `styles.css`, each with a light and a dark value. D
 - Counts appear only once the change has happened.
 - A failed sign-in is a card that says who, what to do, and keeps the agent's own words. Its buttons show only on the latest failure.
 
+## Side chats
+- A side chat holds part of a thread moved into it. The original thread stays as it was, active beside it.
+- Native text selection in the main conversation shows a small popover near the selection: **Move to side chat**. It hides on scroll, collapse, or an open overlay. ⌘K also offers “Move selection to side chat”.
+- The side chat opens in the existing right pane, using the same toggle and resizer, with a close button in its header. Closing the pane keeps the saved side chat; re-pane from its nested sidebar row.
+- Its moved excerpts sit under “Moved from …” with role labels, then its own turns after a “Side chat” line. A later selection adds another excerpt to the active side chat; each excerpt goes to the agent once with the next prompt only.
+- One side chat per thread for now. Its title starts “Side chat: ”, the sidebar nests it, indented, under its parent, and it stays out of Recent.
+- The side chat shares the composer components: prompt, Send/Stop, model/thinking picker, and permission card. It has no workspace chooser or mode selector.
+
 ## Replies
 Markdown, drawn by `Markdown.tsx` in the thread and in a plan. Style every element it can produce; the app's resets leave lists and paragraphs bare.
 
@@ -57,6 +65,7 @@ One family: **Lucide**, imported from [`react-icons/lu`](https://react-icons.git
 | Show or hide the info pane | `LuPanelRight` |
 | Show or hide the sidebar | `LuPanelLeft` |
 | Go to | `LuArrowRight` |
+| Move part of a thread to a side chat | `LuMessagesSquare` |
 
 ## Composer
 One text field, two shapes:

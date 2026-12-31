@@ -127,6 +127,33 @@ export function threadTitle(state: Pick<ThreadState, 'items'>): string {
   return first?.kind === 'user' ? first.text.split('\n')[0]! : 'New thread'
 }
 
+/** A piece of conversation moved into a side chat. */
+export type ContextKind = 'user' | 'agent' | 'tool' | 'notice'
+export interface ContextSegment {
+  kind: ContextKind
+  text: string
+  /** Waiting for the side chat's next prompt to carry it to the agent. */
+  pending?: boolean
+}
+
+/** What the interface calls each part of a moved selection. */
+export function contextRole(kind: ContextKind): string {
+  return kind === 'user' ? 'You' : kind === 'agent' ? 'Assistant' : kind === 'tool' ? 'Tool' : 'Notice'
+}
+
+/** A side chat is named after the first part of the conversation moved into it. */
+export function sideChatTitle(segments: ContextSegment[], parentTitle: string): string {
+  const first = segments.find((s) => s.kind === 'user') ?? segments[0]
+  const text = first?.text.split('\n')[0]!.trim() ?? ''
+  return `Side chat: ${text || parentTitle || 'New thread'}`
+}
+
+/** The selected part of a conversation, as the side chat's agent receives it once. */
+export function sideChatContext(segments: ContextSegment[]): string {
+  const lines = segments.map((s) => `${s.kind === 'user' ? 'User' : s.kind === 'agent' ? 'Assistant' : s.kind === 'tool' ? 'Tool' : 'Notice'}: ${s.text}`)
+  return ['The following part of an earlier conversation was moved into this side chat as context:', '', ...lines, '', '---'].join('\n')
+}
+
 export interface ThreadInfo {
   id: string
   title: string
@@ -137,6 +164,18 @@ export interface ThreadInfo {
   used: number
   /** When its last turn started or ended, if known. */
   updated?: number
+  /** The thread this side chat was moved out of. */
+  parentId?: string
+}
+
+/** The side chat open in the right pane, if any. */
+export interface SideChatState {
+  id: string
+  parentId: string
+  title: string
+  agent: AgentName
+  context: ContextSegment[]
+  thread: ThreadState
 }
 
 export interface WorkspaceInfo {
@@ -159,6 +198,8 @@ export interface AppState {
   /** Models last picked for that agent, newest first. */
   recent: string[]
   thread: ThreadState
+  /** The side chat open in the right pane, if any. */
+  sideChat?: SideChatState | null
 }
 
-export const initialApp: AppState = { workspaces: [], activeId: null, agent: DEFAULT_AGENT, recent: [], thread: initialState }
+export const initialApp: AppState = { workspaces: [], activeId: null, agent: DEFAULT_AGENT, recent: [], thread: initialState, sideChat: null }

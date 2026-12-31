@@ -25,6 +25,14 @@ interface Live {
 /** What a stored thread needs to carry on. */
 export interface Saved { items: Item[]; sessionId: string }
 
+/** What a side chat needs when it opens. */
+export interface OpenOptions {
+  /** Context waiting to go ahead of the next prompt. */
+  context?: string
+  /** The items are a side chat's seed, not lost history. */
+  seed?: boolean
+}
+
 /** One thread backed by one ACP agent process. */
 export class Session {
   state: ThreadState = initialState
@@ -42,6 +50,11 @@ export class Session {
   private refused: Chosen = {}
   private opening: Promise<void> = Promise.resolve()
   private known: Settings | undefined
+  /** Context waiting to go ahead of the next prompt. */
+  private pendingContext: string[] = []
+  private seed = false
+  /** Called once the waiting context has been put in front of a prompt. */
+  onContextSent?: () => void
   /** Whether the settings in the state are the agent's own, not remembered ones. */
   reported = false
 
@@ -58,13 +71,15 @@ export class Session {
   }
 
   /** `wanted` is applied before the thread is ready, where the agent still offers it. `known` is shown until then. */
-  open(folder: string, saved?: Saved, wanted: Chosen = {}, known?: Settings): Promise<void> {
+  open(folder: string, saved?: Saved, wanted: Chosen = {}, known?: Settings, options: OpenOptions = {}): Promise<void> {
     this.dispose()
     this.sessionId = saved?.sessionId ?? ''
     this.wanted = { ...wanted }
     this.refused = {}
     this.known = known
     this.reported = false
+    this.pendingContext = options.context ? [options.context] : []
+    this.seed = options.seed ?? false
     this.opening = this.connect(folder, saved)
     return this.opening
   }
@@ -111,7 +126,7 @@ export class Session {
       }
       if (this.live !== live) return
       this.sessionId = live.sessionId
-      if (!resumed && saved?.items.length) {
+      if (!resumed && saved?.items.length && !this.seed) {
         this.emit({ type: 'notice', id: this.nextId(), text: 'Earlier context could not be restored. The agent starts fresh.' })
       }
       const modes = (created.modes?.availableModes ?? []).map((m) => ({ id: m.id, name: m.name }))
@@ -156,7 +171,7 @@ export class Session {
       if (held) {
         this.stopped = false
         this.emit({ type: 'deliver' })
-        void this.send(live, held)
+        void this.send(live, this.compose(held))
       }
     } catch (error) {
       this.crashed(live, message(error))
@@ -174,7 +189,21 @@ export class Session {
     if (this.state.status !== 'ready') return
     this.stopped = false
     this.emit({ type: 'prompt', id: this.nextId(), text })
-    await this.send(live, text)
+    await this.send(live, this.compose(text))
+  }
+
+  /** More of the conversation was moved into this side chat; send it before the next prompt. */
+  appendContext(text: string): void {
+    if (text.trim()) this.pendingContext.push(text)
+  }
+
+  /** Waiting context goes ahead of the next prompt only. */
+  private compose(text: string): string {
+    if (this.pendingContext.length === 0) return text
+    const context = this.pendingContext.join('\n\n')
+    this.pendingContext = []
+    this.onContextSent?.()
+    return `${context}\n\n${text}`
   }
 
   private async send(live: Live, text: string): Promise<void> {

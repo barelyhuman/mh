@@ -980,3 +980,61 @@ test('the built daemon finds the pi launcher', async () => {
   await expect.poll(() => existsSync(ran)).toBe(true)
   expect(readFileSync(ran, 'utf8')).toContain('gate.ts')
 })
+
+test('moves a selected part of a conversation into a side chat in the right pane', async () => {
+  const { page, errors } = await start()
+  await ready(page)
+  await send(page, 'first question')
+  await expect(page.locator('.thread[data-main] .agent')).toBeVisible()
+  await idle(page)
+
+  const select = async (selector: string) => {
+    await page.locator(selector).evaluate((element) => {
+      const range = document.createRange()
+      range.selectNodeContents(element)
+      const selection = window.getSelection()!
+      selection.removeAllRanges()
+      selection.addRange(range)
+      document.dispatchEvent(new Event('selectionchange'))
+    })
+  }
+  await select('.thread[data-main] .user')
+  const action = page.getByRole('button', { name: 'Move to side chat' })
+  await expect(action).toBeVisible()
+  await action.click()
+
+  const panel = page.getByRole('complementary', { name: 'Side chat' })
+  await expect(panel).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('first question')
+  await expect(page.locator('.thread[data-main] .user')).toHaveText('first question')
+  await expect(panel.getByRole('heading', { name: 'Side chat: first question' })).toBeVisible()
+  await expect(panel.getByRole('note')).toHaveText('Moved from “first question”')
+  await expect(panel.locator('.context-segment')).toHaveCount(1)
+  await expect(panel.locator('.context-card')).toContainText('first question')
+
+  const sidePrompt = panel.getByLabel('Prompt')
+  await expect(sidePrompt).toBeFocused()
+  await sidePrompt.fill('side question')
+  await expect(panel.getByRole('button', { name: /^Send/ })).toBeEnabled()
+  await sidePrompt.press('Enter')
+  await expect(panel.locator('.agent').last()).toContainText('first question')
+  await expect(panel.locator('.agent').last()).toContainText('side question')
+  await expect(page.locator('.thread[data-main] .agent')).toHaveText('You said: first question')
+
+  // Moving another selection goes into the same active side chat.
+  await select('.thread[data-main] .agent')
+  await expect(action).toBeVisible()
+  await action.click()
+  await expect(panel.locator('.context-segment')).toHaveCount(2)
+  await expect(panel.locator('.context-card')).toContainText('You said: first question')
+
+  await panel.getByRole('button', { name: 'Close side chat' }).click()
+  await expect(panel).toBeHidden()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('first question')
+  await page.getByRole('button', { name: 'Toggle sidebar' }).click()
+  const sidebar = page.getByLabel('Sidebar')
+  await sidebar.getByRole('button', { name: /^Side chat: first question/ }).click()
+  await expect(page.getByRole('complementary', { name: 'Side chat' })).toBeVisible()
+  await expect(page.getByRole('complementary', { name: 'Side chat' }).locator('.context-segment')).toHaveCount(2)
+  expect(errors).toEqual([])
+})

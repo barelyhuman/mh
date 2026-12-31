@@ -3,6 +3,7 @@ import { useState, type CSSProperties, type PointerEvent } from 'react'
 const PANES = {
   sidebar: { min: 160, max: 320, start: 216, towards: 1, name: 'Resize sidebar' },
   info: { min: 200, max: 360, start: 232, towards: -1, name: 'Resize info pane' },
+  side: { min: 200, max: 480, start: 320, towards: -1, name: 'Resize side chat' },
 }
 export type Pane = keyof typeof PANES
 
