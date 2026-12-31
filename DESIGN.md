@@ -10,6 +10,7 @@ All colours are variables in `styles.css`, each with a light and a dark value. D
 - Lines: `line` is faint; `strong` marks popovers and whatever waits for you.
 - `dim` darkens the window behind a dialog.
 - Colour only where it means something, always with a word or a sign beside it: `plus`/`minus` (line counts, failure), `attn` (waiting for you), `link` (real links only).
+- No shadows, gradients, or decorative images. Depth is `card` on `bg` with `line`/`strong` borders, and `dim` behind dialogs.
 
 ## Shape and type
 - Corners: 6 for rows and buttons, 12 for cards, messages and popovers, round for the one-line composer and Send.
@@ -17,6 +18,10 @@ All colours are variables in `styles.css`, each with a light and a dark value. D
 - Heights: 26 sidebar row, 28 control and menu row, 40 one-line composer.
 - Sidebar 216 (184 in a narrow window), conversation column 680. Both panes are closed until asked for.
 - Labels are sentence case, never all capitals.
+- Radii nest concentrically: inner radius plus its padding equals the outer radius, within the corner scale above.
+- `text-wrap: balance` on short headings and `pretty` on body copy; `tabular-nums` on changing numbers such as ages and line counts, never on code or preformatted text.
+- Interactive targets are at least 20×20 with 28×28 as the default. A smaller visual control extends its hit area with a pseudo-element, like `.resizer::after`, without overlapping another target.
+- Icons align optically when geometric centering looks off; adjust spacing rather than mixing icon sets.
 
 ## Conversation
 - What you said is a full-width card; the reply is indented under it.
@@ -124,12 +129,16 @@ One text field, two shapes:
 - Increase Contrast darkens lines and secondary text (`prefers-contrast: more`).
 - The focus ring is grey on purpose, not the system accent.
 
+## Motion
+- Nothing animates: no transitions, keyframes, enter/exit effects, stagger, icon cross-fades, or press scaling. A running state is a static icon (`LuLoaderCircle`).
+- State changes use the token backgrounds: hover `hover`, pressed `select`, disabled `off`, focus the grey ring. Row actions still appear on hover or keyboard focus.
+- If a future exception is added here, transition only the exact properties that change (never `transition: all`), prefer CSS transitions over keyframes, and use `will-change` only for `transform`, `opacity` or `filter`, sparingly.
+
 ## Apple HIG
 Check new UI against the macOS guidance: text at least 10pt, controls at least 20×20pt (28×28pt by default), readable contrast in light and dark, everything reachable from the keyboard, and no two menu entries that do the same thing.
 
 Rules
 - Size 14px, colour `currentColor`. The exceptions are waiting (`attn`) and failed (`minus`).
 - Icons sit beside text. An icon on its own needs an `aria-label` on the button or image; a decorative one is `aria-hidden`.
-- No animation: a running state is a static icon.
 - Keyboard hints stay as text (`⌘O`, `esc`, `↵`): they are key names, not icons.
 - Add a row to the table before using a new icon.
