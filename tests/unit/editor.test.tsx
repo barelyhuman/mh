@@ -57,6 +57,7 @@ function makeApi(overrides: Partial<Api> = {}): Api {
     editorWatch: vi.fn(async () => {}),
     onEditorChanged: vi.fn(noop),
     editorListFiles: vi.fn(async () => ({ files: [] })),
+    reviewDiff: vi.fn(async () => []),
     ...overrides,
   }
 }

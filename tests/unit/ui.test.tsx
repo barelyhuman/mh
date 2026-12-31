@@ -53,6 +53,7 @@ function setup(state: ThreadState, more?: Partial<AppState>) {
     editorWatch: vi.fn(async () => {}),
     onEditorChanged: vi.fn(() => () => {}),
     editorListFiles: vi.fn(async () => ({ files: [] })),
+    reviewDiff: vi.fn(async () => []),
   }
   render(<App api={api} />)
   return { api, push: (s: ThreadState, extra?: Partial<AppState>) => act(() => push(wrap(s, extra ?? more))), menu: (id: string, byKey = false) => act(() => choose(id, byKey)) }

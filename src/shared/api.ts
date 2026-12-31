@@ -1,5 +1,13 @@
 import type { AgentName, AppState, ContextSegment, OptionKind } from './thread'
 
+export interface DiffFile {
+  path: string
+  status: string
+  before: string
+  after: string
+  language: string
+}
+
 export interface ExtInfo {
   name: string
   folder: string
@@ -56,4 +64,5 @@ export interface Api {
   editorWatch(path: string): Promise<void>
   onEditorChanged(listener: (path: string) => void): () => void
   editorListFiles(folder: string): Promise<{ files: string[] }>
+  reviewDiff(folder: string): Promise<DiffFile[]>
 }

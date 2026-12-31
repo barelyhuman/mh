@@ -7,6 +7,7 @@ import { find, label, type Command } from './commands'
 import { useEditor } from './EditorContext'
 import { useExtensions } from './Extensions'
 import { parsePlanSteps, usePlan } from './PlanContext'
+import { useReview } from './ReviewContext'
 import { Composer } from './Composer'
 import { Confirm, type Question } from './Confirm'
 import { ModelPicker } from './ModelPicker'
@@ -60,6 +61,7 @@ export function App({ api }: { api: Api }) {
   const [sideProblem, setSideProblem] = useState<string | null>(null)
   const { commands: extCommands, tabs, beforeSend: beforeSendHooks, crashed, safeMode, disableExtension } = useExtensions()
   const plan = usePlan()
+  const review = useReview()
   const { openEditorFile } = useEditor()
   const [editorFiles, setEditorFiles] = useState<string[]>([])
   const [activeTabPerThread, setActiveTabPerThread] = useState<Record<string, string>>({})
@@ -223,6 +225,25 @@ export function App({ api }: { api: Api }) {
     setActiveTabPerThread((prev) => ({ ...prev, [active]: 'plan' }))
   }, [state.status, state.items, active, planSetPlan])
 
+  // Auto-open Review tab when a turn ends and there are changed files.
+  const reviewSeen = useRef({ id: '', status: '' })
+  const reviewSetFiles = review.setFiles
+  useEffect(() => {
+    const before = reviewSeen.current
+    const now = { id: active, status: state.status }
+    reviewSeen.current = now
+    if (before.id !== now.id) return
+    if (before.status !== 'running' || now.status !== 'ready') return
+    const folder = state.folder
+    if (!folder) return
+    void api.reviewDiff(folder).then((files) => {
+      if (files.length > 0) {
+        reviewSetFiles(files)
+        setActiveTabPerThread((prev) => ({ ...prev, [active]: 'review' }))
+      }
+    })
+  }, [active, state.status, state.folder, api, reviewSetFiles])
+
   // Undo is offered for a while, and only until you move on. The menu keeps it.
   useEffect(() => {
     if (!app.deleted) return setOffer(null)
@@ -354,6 +375,14 @@ export function App({ api }: { api: Api }) {
         void api.editorListFiles(folder).then(({ files }) => setEditorFiles(files))
       },
     },
+    {
+      id: 'review', title: 'Review changes', key: 'mod+shift+r',
+      run: () => {
+        setActiveTab('review')
+        const folder = state.folder
+        if (folder) void api.reviewDiff(folder).then(reviewSetFiles)
+      },
+    },
 
     ...extCommands,
     { id: 'stop', title: 'Stop the agent', key: 'escape', enabled: () => running, run: () => void api.stop() },
@@ -374,7 +403,7 @@ export function App({ api }: { api: Api }) {
     })),
     ...(state.settings.thinking?.choices ?? []).map((c) => ({ id: `thinking.${c.value}`, title: `Thinking: ${c.name}`, run: () => choose('thinking', c.value) })),
   ], [api, running, sideRunning, saved, workspace, state.folder, state.modes, state.settings.thinking, choose, permission, sidePermission, askRemoveThread, askRemoveWorkspace, toggleSidebar, toggleInfo,
-    app.deleted, restartAgents, picked, moveSelection, sideChat, closeSide, extCommands])
+    app.deleted, restartAgents, picked, moveSelection, sideChat, closeSide, extCommands, reviewSetFiles])
 
   const editorFileCommands = useMemo<Command[]>(() => {
     const folder = state.folder
