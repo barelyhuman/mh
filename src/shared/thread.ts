@@ -1,5 +1,5 @@
 /** The agents a thread can use. A thread keeps its agent for life. */
-export const AGENTS = { pi: 'pi', claude: 'Claude' } as const
+export const AGENTS = { pi: 'pi', claude: 'Claude', opencode: 'OpenCode' } as const
 export type AgentName = keyof typeof AGENTS
 export const DEFAULT_AGENT: AgentName = 'pi'
 
