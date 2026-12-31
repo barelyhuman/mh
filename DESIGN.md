@@ -71,6 +71,7 @@ One family: **Lucide**, imported from [`react-icons/lu`](https://react-icons.git
 | Show or hide the sidebar | `LuPanelLeft` |
 | Go to | `LuArrowRight` |
 | Move part of a thread to a side chat | `LuMessagesSquare` |
+| Open or browse a file | `LuFile` |
 
 ## Composer
 One text field, two shapes:

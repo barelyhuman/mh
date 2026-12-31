@@ -13,6 +13,8 @@ export interface RowAction {
 
 export interface TabDef {
   title: string
+  /** If provided, renders this inside the tab pill instead of title. */
+  renderTitle?: () => ReactNode
   render: () => ReactNode
 }
 

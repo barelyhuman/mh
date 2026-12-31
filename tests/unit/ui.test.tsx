@@ -48,6 +48,11 @@ function setup(state: ThreadState, more?: Partial<AppState>) {
     onExtensionsChange: vi.fn(() => () => {}), onExtensionReload: vi.fn(() => () => {}),
     disableExtension: vi.fn(async () => {}), callExtension: vi.fn(async () => {}),
     openExtensionsFolder: vi.fn(async () => {}),
+    editorRead: vi.fn(async () => ({ content: '', language: 'plaintext' })),
+    editorWrite: vi.fn(async () => ({ ok: true })),
+    editorWatch: vi.fn(async () => {}),
+    onEditorChanged: vi.fn(() => () => {}),
+    editorListFiles: vi.fn(async () => ({ files: [] })),
   }
   render(<App api={api} />)
   return { api, push: (s: ThreadState, extra?: Partial<AppState>) => act(() => push(wrap(s, extra ?? more))), menu: (id: string, byKey = false) => act(() => choose(id, byKey)) }
