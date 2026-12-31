@@ -33,8 +33,9 @@ export function agentCommand(agent: AgentName, env: NodeJS.ProcessEnv, execPath:
     return { command: command === 'node' ? execPath : command!, args, env: base }
   }
   if (agent === 'claude') return { command: execPath, args: [claudeAdapterPath()], env: base, name: AGENTS.claude }
+  if (agent === 'opencode') return { command: 'opencode', args: ['acp'], env: base, name: AGENTS.opencode }
   return { command: execPath, args: [piAdapterPath()], env: { ...base, PI_ACP_PI_COMMAND: piLauncherPath() }, name: AGENTS.pi }
 }
 
 export const agentCommands = (env: NodeJS.ProcessEnv, execPath: string): AgentCommands =>
-  ({ pi: agentCommand('pi', env, execPath), claude: agentCommand('claude', env, execPath) })
+  ({ pi: agentCommand('pi', env, execPath), claude: agentCommand('claude', env, execPath), opencode: agentCommand('opencode', env, execPath) })
