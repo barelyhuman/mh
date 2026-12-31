@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 /** Bumped when a request or message changes meaning: a daemon speaking another one is replaced at once. */
-export const PROTOCOL = 1
+export const PROTOCOL = 2
 
 /** What the daemon says first on every connection. */
 export interface Hello { protocol: number; id: string; pid: number }

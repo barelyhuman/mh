@@ -166,7 +166,9 @@ export class Client {
   private receive(connection: Connection, state: AppState): void {
     this.state = state
     this.options.onState(state)
-    const idle = !state.workspaces.some((w) => w.threads.some((t) => t.running)) && state.thread.status !== 'running'
+    const side = state.sideChat?.thread
+    const idle = !state.workspaces.some((w) => w.threads.some((t) => t.running))
+      && state.thread.status !== 'running' && side?.status !== 'running' && !side?.queued
     // Kept for its turns; once they are over there is nothing to keep it for.
     if (!connection.stale || !idle || this.replacing) return
     this.replacing = true
@@ -184,6 +186,7 @@ export class Client {
     this.connection = this.establish().then((next) => {
       void this.request(next, 'attach', []).catch(() => {})
       if (state?.activeId) void this.request(next, 'openThread', [state.activeId]).catch(() => {})
+      if (state?.sideChat?.id) void this.request(next, 'openThread', [state.sideChat.id]).catch(() => {})
       return next
     })
     this.connection.catch((error: unknown) => {

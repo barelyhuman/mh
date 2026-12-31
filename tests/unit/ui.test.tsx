@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from '../../src/renderer/App'
 import { find, label, matches, search, type Command } from '../../src/renderer/commands'
 import type { Api } from '../../src/shared/api'
-import { initialApp, initialState, reduce, threadTitle, type AppState, type ThreadState, type WorkspaceInfo } from '../../src/shared/thread'
+import { contextRole, initialApp, initialState, reduce, sideChatContext, sideChatTitle, threadTitle, type AppState, type SideChatState, type ThreadState, type WorkspaceInfo } from '../../src/shared/thread'
 
 const ready: ThreadState = {
   ...initialState, folder: '/work/demo', status: 'ready', agent: 'Fake Agent', mode: 'default',
@@ -41,7 +41,9 @@ function setup(state: ThreadState, more?: Partial<AppState>) {
     removeThread: vi.fn(async () => {}), removeWorkspace: vi.fn(async () => {}),
     restoreThread: vi.fn(async () => {}), threadMenu: vi.fn(async () => {}),
     onCommand: (listener) => { choose = listener; return () => {} },
-    restartAgents: vi.fn(async () => {}), prompt: vi.fn(async () => {}), stop: vi.fn(async () => {}), answer: vi.fn(async () => {}), setMode: vi.fn(async () => {}), setOption: vi.fn(async (_kind, value) => (value === 'acme/broken' ? 'Could not switch: no key' : null)),
+    restartAgents: vi.fn(async () => {}), prompt: vi.fn(async () => {}), sideChat: vi.fn(async () => {}), stop: vi.fn(async () => {}), answer: vi.fn(async () => {}), setMode: vi.fn(async () => {}), setOption: vi.fn(async (_kind, value) => (value === 'acme/broken' ? 'Could not switch: no key' : null)),
+    sidePrompt: vi.fn(async () => {}), sideStop: vi.fn(async () => {}), sideAnswer: vi.fn(async () => {}), sideSetMode: vi.fn(async () => {}),
+    sideSetOption: vi.fn(async (_kind, value) => (value === 'acme/broken' || value === 'cloud/broken' ? 'Could not switch: no key' : null)), closeSideChat: vi.fn(async () => {}),
   }
   render(<App api={api} />)
   return { api, push: (s: ThreadState, extra?: Partial<AppState>) => act(() => push(wrap(s, extra ?? more))), menu: (id: string, byKey = false) => act(() => choose(id, byKey)) }
@@ -1012,4 +1014,169 @@ it('links the command field to the highlighted entry', async () => {
   expect(selected().textContent).toContain('Choose model')
   fireEvent.change(field, { target: { value: 'zzz' } })
   expect(field.hasAttribute('aria-activedescendant')).toBe(false)
+})
+
+
+describe('side chat', () => {
+  const conversation: ThreadState = {
+    ...ready,
+    items: [
+      { kind: 'user', id: 'u', text: 'Fix it please' },
+      { kind: 'agent', id: 'a', text: 'Done' },
+      { kind: 'tool', id: 't', title: 'Read', status: 'completed', verb: 'Read', target: 'a.ts' },
+      { kind: 'notice', id: 'n', text: 'Note' },
+    ],
+  }
+  const sideState = (extra: Partial<SideChatState> = {}): SideChatState => ({
+    id: 's1', parentId: 't1', title: 'Side chat: Fix it', agent: 'pi',
+    context: [{ kind: 'user', text: 'Fix it' }, { kind: 'agent', text: 'Done' }],
+    thread: { ...ready, items: [{ kind: 'user', id: 'su', text: 'Why?' }, { kind: 'agent', id: 'sa', text: 'Because' }] },
+    ...extra,
+  })
+
+  const mockRect = (rect: DOMRect) => {
+    const before = Object.getOwnPropertyDescriptor(Range.prototype, 'getBoundingClientRect')
+    Object.defineProperty(Range.prototype, 'getBoundingClientRect', { configurable: true, value: () => rect })
+    return () => {
+      if (before) Object.defineProperty(Range.prototype, 'getBoundingClientRect', before)
+      else delete (Range.prototype as { getBoundingClientRect?: unknown }).getBoundingClientRect
+    }
+  }
+
+  it('shows a Cursor-style action beside a native text selection and moves it to a side chat', async () => {
+    const rect = { left: 100, top: 200, right: 200, bottom: 220, width: 100, height: 20, x: 100, y: 200, toJSON: () => ({}) } as DOMRect
+    const restore = mockRect(rect)
+    const { api } = setup(conversation); await settle()
+    const user = document.querySelector('.user[data-item-id="u"]')!
+    const range = document.createRange()
+    range.selectNodeContents(user)
+    const selection = window.getSelection()!
+    selection.removeAllRanges(); selection.addRange(range)
+    act(() => { document.dispatchEvent(new Event('selectionchange')) })
+    const action = screen.getByRole('button', { name: 'Move to side chat' })
+    expect(action.style.left).toBe('150px')
+    expect(action.style.top).toBe('192px')
+    fireEvent.click(action)
+    expect(api.sideChat).toHaveBeenCalledExactlyOnceWith([{ kind: 'user', text: 'Fix it please' }])
+    expect(screen.queryByRole('button', { name: 'Move to side chat' })).toBeNull()
+    expect(window.getSelection()!.isCollapsed).toBe(true)
+    restore()
+  })
+
+  it('hides the action when the selection collapses or changes thread, and offers the palette command', async () => {
+    const restore = mockRect({ left: 10, top: 120, right: 80, bottom: 140, width: 70, height: 20, x: 10, y: 120, toJSON: () => ({}) } as DOMRect)
+    const { api, push } = setup(conversation); await settle()
+    const agent = document.querySelector('.agent[data-item-id="a"]')!
+    const range = document.createRange()
+    range.selectNodeContents(agent)
+    const selection = window.getSelection()!
+    selection.removeAllRanges(); selection.addRange(range)
+    act(() => { document.dispatchEvent(new Event('selectionchange')) })
+    expect(screen.getByRole('button', { name: 'Move to side chat' })).toBeTruthy()
+    key('k')
+    const option = screen.getByRole('option', { name: /Move selection to side chat/ })
+    fireEvent.click(option); await settle()
+    expect(api.sideChat).toHaveBeenCalledWith([{ kind: 'agent', text: 'Done' }])
+
+    // Selecting in the side panel or collapsing the selection does not show the action.
+    push(conversation, { sideChat: sideState() })
+    selection.removeAllRanges()
+    act(() => { document.dispatchEvent(new Event('selectionchange')) })
+    expect(screen.queryByRole('button', { name: 'Move to side chat' })).toBeNull()
+    push(conversation, { activeId: 't2' })
+    restore()
+  })
+
+  it('shows the side chat in the existing right pane with its context and own composer', async () => {
+    const side = sideState()
+    const { api } = setup(conversation, { workspaces: [home, demo], activeId: 't1', sideChat: side }); await settle()
+    const panel = screen.getByLabelText('Side chat')
+    expect(panel.closest('.pane')).toBeTruthy()
+    expect(within(panel).getByRole('heading', { name: 'Side chat: Fix it' })).toBeTruthy()
+    expect(within(panel).getByRole('note').textContent).toBe('Moved from “Fix it”')
+    expect(panel.textContent).toContain('You')
+    expect(panel.textContent).toContain('Fix it')
+    expect(panel.textContent).toContain('Assistant')
+    expect(panel.textContent).toContain('Side chat')
+    // The main conversation is still there beside it.
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Fix it please')
+    expect(document.querySelector('.thread[data-main]')).toBeTruthy()
+    // Its own composer talks to the side session, with a separate draft.
+    const sidePrompt = within(panel).getByLabelText<HTMLTextAreaElement>('Prompt')
+    fireEvent.change(sidePrompt, { target: { value: 'why that?' } })
+    fireEvent.keyDown(sidePrompt, { key: 'Enter' })
+    expect(api.sidePrompt).toHaveBeenCalledExactlyOnceWith('why that?')
+    expect(sidePrompt.value).toBe('')
+    expect(within(panel).getByRole('button', { name: /^Model:/ })).toBeTruthy()
+    expect(within(panel).queryByLabelText('Workspace')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Close side chat' }))
+    expect(api.closeSideChat).toHaveBeenCalled()
+  })
+
+  it('closes the side chat from its header button and the palette shortcut', async () => {
+    const { api, push } = setup(conversation, { workspaces: [home, demo], activeId: 't1', sideChat: sideState() }); await settle()
+    fireEvent.click(screen.getByRole('button', { name: 'Hide side chat' }))
+    expect(api.closeSideChat).toHaveBeenCalledTimes(1)
+    push(conversation, { sideChat: sideState() })
+    key('j')
+    expect(api.closeSideChat).toHaveBeenCalledTimes(2)
+  })
+
+  it('offers the side chat’s own model picker without agent tabs, and reports a failed switch', async () => {
+    const side = sideState({
+      thread: { ...ready, settings: picking.settings, items: [{ kind: 'user', id: 'su', text: 'hi' }] },
+    })
+    const { api } = setup(conversation, { sideChat: side }); await settle()
+    const panel = screen.getByLabelText('Side chat')
+    fireEvent.click(within(panel).getByRole('button', { name: /^Model:/ }))
+    const dialog = screen.getByRole('dialog', { name: 'Choose model' })
+    expect(within(dialog).queryByRole('tab', { name: 'pi' })).toBeNull()
+    fireEvent.click(within(dialog).getByRole('option', { name: /Broken/ })); await settle()
+    expect(api.sideSetOption).toHaveBeenCalledWith('model', 'cloud/broken')
+    expect(within(panel).getByRole('alert').textContent).toBe('Could not switch: no key')
+  })
+
+  it('docks the side chat’s permission card and approves its own card with mod+enter', async () => {
+    const permission = {
+      id: 'sp', title: 'Run this command?', detail: 'ls', plan: null,
+      options: [{ id: 'yes', name: 'Allow once', kind: 'allow_once' }, { id: 'no', name: 'Reject', kind: 'reject_once' }],
+    }
+    const side = sideState({ thread: { ...ready, status: 'running', permissions: [permission] } })
+    const { api } = setup(conversation, { sideChat: side }); await settle()
+    const card = within(screen.getByLabelText('Side chat')).getByRole('group', { name: 'Permission request' })
+    expect(card.textContent).toContain('in demo')
+    expect(document.activeElement?.textContent).toContain('Reject')
+    fireEvent.keyDown(document.activeElement!, { key: 'Enter', ctrlKey: true })
+    expect(api.sideAnswer).toHaveBeenCalledExactlyOnceWith('sp', 'yes')
+    expect(api.answer).not.toHaveBeenCalled()
+    fireEvent.click(within(card).getByRole('button', { name: /Allow once/ }))
+    expect(api.sideAnswer).toHaveBeenCalledTimes(2)
+  })
+
+  it('shows a side error with a way back, and returns an unsent side prompt once', async () => {
+    const side = sideState({ thread: { ...ready, status: 'error', error: 'gone', unsent: 'try again' } })
+    const { api, push } = setup(conversation, { sideChat: side }); await settle()
+    const panel = screen.getByLabelText('Side chat')
+    expect(within(panel).getByRole('alert').textContent).toBe('gone')
+    fireEvent.click(within(panel).getByRole('button', { name: 'Restart the agent' }))
+    expect(api.openThread).toHaveBeenCalledWith('s1')
+    expect(within(panel).getByLabelText<HTMLTextAreaElement>('Prompt').value).toBe('try again')
+    push(conversation, { sideChat: side })
+    act(() => { window.dispatchEvent(new Event('resize')) })
+    expect(within(panel).getByLabelText<HTMLTextAreaElement>('Prompt').value).toBe('try again')
+  })
+
+  it('names a side chat after its first moved excerpt, with labels and agent context', () => {
+    const moved = [{ kind: 'user' as const, text: 'Fix it\nplease' }, { kind: 'agent' as const, text: 'Done' }]
+    expect(sideChatTitle(moved, 'Parent')).toBe('Side chat: Fix it')
+    expect(sideChatTitle(moved.slice(1), 'Parent')).toBe('Side chat: Done')
+    expect(sideChatTitle([], 'Parent')).toBe('Side chat: Parent')
+    expect(contextRole('user')).toBe('You')
+    expect(contextRole('agent')).toBe('Assistant')
+    expect(contextRole('tool')).toBe('Tool')
+    expect(contextRole('notice')).toBe('Notice')
+    expect(sideChatContext(moved)).toContain('User: Fix it\nplease')
+    expect(sideChatContext([{ kind: 'tool', text: 'Read a.ts' }])).toContain('Tool: Read a.ts')
+    expect(sideChatContext([{ kind: 'notice', text: 'Stopped.' }])).toContain('Notice: Stopped.')
+  })
 })

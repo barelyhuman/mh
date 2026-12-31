@@ -164,6 +164,51 @@ describe('session behaviour', () => {
     expect(last(session)).toMatchObject({ text: 'resumed earlier' })
   })
 
+  it('sends a side chat’s moved context with its first prompt only', async () => {
+    const { session, dir } = await open()
+    const moved = [
+      { kind: 'user' as const, id: 'u', text: 'before' },
+      { kind: 'agent' as const, id: 'a', text: 'reply' },
+    ]
+    await session.open(dir, { sessionId: '', items: moved }, {}, undefined, { context: 'moved context', seed: true })
+    expect(session.state.items).toEqual(moved)
+    expect(session.state.items.some((i) => i.kind === 'notice')).toBe(false)
+    await session.prompt('question')
+    expect(last(session)).toMatchObject({ kind: 'agent', text: 'You said: moved context\n\nquestion' })
+    await session.prompt('next')
+    expect(last(session)).toMatchObject({ kind: 'agent', text: 'You said: next' })
+  })
+
+  it('sends moved context with a queued first prompt', async () => {
+    const made = fakeSession({ FAKE_SLOW: '200' })
+    sessions.push(made.session)
+    const opened = made.session.open(folder(), undefined, {}, undefined, { context: 'moved context' })
+    await made.session.prompt('early')
+    await opened
+    await vi.waitFor(() => expect(made.session.state.status).toBe('ready'))
+    expect(last(made.session)).toMatchObject({ kind: 'agent', text: 'You said: moved context\n\nearly' })
+  })
+
+  it('sends appended context with the next prompt only, and says when it has gone', async () => {
+    const { session, dir } = await open()
+    let sent = 0
+    session.onContextSent = () => { sent++ }
+    await session.open(dir, undefined, {}, undefined, { context: 'first context' })
+    await session.prompt('one')
+    expect(last(session)).toMatchObject({ text: 'You said: first context\n\none' })
+    expect(sent).toBe(1)
+    session.appendContext('second context')
+    await session.prompt('two')
+    expect(last(session)).toMatchObject({ text: 'You said: second context\n\ntwo' })
+    expect(sent).toBe(2)
+    await session.prompt('three')
+    expect(last(session)).toMatchObject({ text: 'You said: three' })
+    expect(sent).toBe(2)
+    session.appendContext('   ')
+    await session.prompt('four')
+    expect(last(session)).toMatchObject({ text: 'You said: four' })
+  })
+
   it('keeps an agent’s startup chatter out of the thread, early or late', async () => {
     const { session } = await open({ FAKE_BANNER: '1' })
     await new Promise((r) => setTimeout(r, 100))

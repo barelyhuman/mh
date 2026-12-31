@@ -5,7 +5,7 @@ import { age } from './age'
 export function Recent({ app, now, onOpen }: { app: AppState; now: number; onOpen: (id: string) => void }) {
   const threads = app.workspaces
     .flatMap((w) => w.threads.map((thread) => ({ thread, workspace: w.name })))
-    .filter(({ thread }) => thread.id !== app.activeId)
+    .filter(({ thread }) => thread.id !== app.activeId && !thread.parentId)
     .sort((a, b) => b.thread.used - a.thread.used)
     .slice(0, 3)
   if (threads.length === 0) return null

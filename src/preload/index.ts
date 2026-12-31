@@ -24,10 +24,17 @@ const api: Api = {
   },
   restartAgents: () => ipcRenderer.invoke('agents:restart'),
   prompt: (text) => ipcRenderer.invoke('prompt:send', text),
+  sideChat: (segments) => ipcRenderer.invoke('thread:sidechat', segments),
   stop: () => ipcRenderer.invoke('turn:stop'),
   answer: (id, option) => ipcRenderer.invoke('permission:answer', id, option),
   setMode: (mode) => ipcRenderer.invoke('mode:set', mode),
   setOption: (kind, value) => ipcRenderer.invoke('option:set', kind, value),
+  sidePrompt: (text) => ipcRenderer.invoke('sidechat:prompt', text),
+  sideStop: () => ipcRenderer.invoke('sidechat:stop'),
+  sideAnswer: (id, option) => ipcRenderer.invoke('sidechat:answer', id, option),
+  sideSetMode: (mode) => ipcRenderer.invoke('sidechat:mode', mode),
+  sideSetOption: (kind, value) => ipcRenderer.invoke('sidechat:option', kind, value),
+  closeSideChat: () => ipcRenderer.invoke('sidechat:close'),
 }
 
 contextBridge.exposeInMainWorld('planflow', api)

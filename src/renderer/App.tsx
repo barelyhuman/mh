@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { LuArrowRight, LuArrowUp, LuChevronDown, LuCircleAlert, LuFolder, LuFolderOpen, LuHouse, LuPanelLeft, LuPanelRight, LuSquare } from 'react-icons/lu'
+import { LuArrowRight, LuCircleAlert, LuFolder, LuFolderOpen, LuHouse, LuMessagesSquare, LuPanelLeft, LuPanelRight } from 'react-icons/lu'
 import type { Api } from '../shared/api'
-import { AGENTS, DEFAULT_AGENT, initialApp, modeKind, threadTitle, type AgentName, type AppState, type OptionKind, type ThreadInfo, type WorkspaceInfo } from '../shared/thread'
+import { AGENTS, DEFAULT_AGENT, initialApp, modeKind, threadTitle, type AgentName, type AppState, type ContextSegment, type OptionKind, type ThreadInfo, type WorkspaceInfo } from '../shared/thread'
 import { find, label, type Command } from './commands'
+import { Composer } from './Composer'
 import { Confirm, type Question } from './Confirm'
 import { ModelPicker } from './ModelPicker'
 import { Palette } from './Palette'
 import { onlyOnce, PermissionCard } from './Permission'
 import { Recent } from './Recent'
 import { Resizer, useWidth } from './Resizer'
+import { selectionRect, selectionSegments, type SelectionRect } from './selection'
+import { SidePanel } from './SidePanel'
 import { Sidebar } from './Sidebar'
 import { Thread } from './Thread'
 
@@ -21,19 +24,14 @@ function useSaved(key: string): [boolean, () => void] {
   return [open, toggle]
 }
 
-/** A native pop-up button with the same chevron as the workspace selector. */
-function PopUp({ label: name, value, options, onChange }: {
-  label: string; value: string; options: { id: string; name: string }[]; onChange: (id: string) => void
-}) {
-  return (
-    <span className="popup">
-      <select aria-label={name} value={value} onChange={(e) => onChange(e.target.value)}>
-        {options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-      </select>
-      <LuChevronDown aria-hidden />
-    </span>
-  )
+interface Picked {
+  segments: ContextSegment[]
+  rect: SelectionRect
+  left: number
+  above: boolean
 }
+
+type Overlay = 'palette' | 'workspaces' | 'models' | 'side-models'
 
 export function App({ api }: { api: Api }) {
   const [app, setApp] = useState<AppState>(initialApp)
@@ -41,23 +39,26 @@ export function App({ api }: { api: Api }) {
   const [info, toggleInfo] = useSaved('info')
   const sidebarSize = useWidth('sidebar')
   const infoSize = useWidth('info')
+  const sideSize = useWidth('side')
   // What a screen reader is told about the thread. Replies are not repeated here.
   const [news, setNews] = useState('')
   const seen = useRef({ id: '', status: '', permission: '' })
+  const sideSeen = useRef({ id: '', status: '', permission: '' })
   // The last command run, and whether the keyboard or the menu ran it.
   const ran = useRef({ id: '', byKey: false, at: 0 })
   // The deleted thread on offer, and the thread it is being offered over.
   const [offer, setOffer] = useState<{ id: string; over: string | null } | null>(null)
   const toggle = useRef<HTMLButtonElement>(null)
   const refocus = useRef(false)
-  const [overlay, setOverlay] = useState<'palette' | 'workspaces' | 'models' | null>(null)
+  const [overlay, setOverlay] = useState<Overlay | null>(null)
   const [question, setQuestion] = useState<Question | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
+  const [sideProblem, setSideProblem] = useState<string | null>(null)
   // One draft per thread, so switching never sends text to the wrong one.
   const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const [picked, setPicked] = useState<Picked | null>(null)
   const composer = useRef<HTMLTextAreaElement>(null)
-  // The thread whose draft has outgrown one line.
-  const [tall, setTall] = useState<string | null>(null)
+  const sideComposer = useRef<HTMLTextAreaElement>(null)
   const [now, setNow] = useState(() => Date.now())
   // Ages in the sidebar move on by themselves.
   useEffect(() => {
@@ -79,23 +80,78 @@ export function App({ api }: { api: Api }) {
 
   const state = app.thread
   const active = app.activeId ?? ''
+  const sideChat = app.sideChat ?? null
+  const sideKey = sideChat ? `side:${sideChat.id}` : ''
   const draft = drafts[active] ?? ''
+  const sideDraft = drafts[sideKey] ?? ''
   const setDraft = (text: string): void => setDrafts((all) => ({ ...all, [active]: text }))
+  const setSideDraft = (text: string): void => setDrafts((all) => ({ ...all, [sideKey]: text }))
   // Truthy, not "not null": a daemon from before this has no such field.
   const running = state.status === 'running' || Boolean(state.queued)
-  // Exactly null: while the daemon is away, or with one from before this, a prompt would be lost.
-  const sendable = (state.status === 'ready' && !state.queued) || (state.status === 'starting' && state.queued === null)
+  const sideRunning = Boolean(sideChat && (sideChat.thread.status === 'running' || sideChat.thread.queued))
   const fresh = state.items.length === 0
-  // A follow-up is one line with the chooser beside it, until the text needs more.
-  const pill = !fresh && tall !== active
-  // Once wrapped it stays a card until the draft is empty: a wider box would unwrap it again.
-  useLayoutEffect(() => {
-    if (!draft) setTall((was) => (was === active ? null : was))
-    else if (pill && (draft.includes('\n') || composer.current!.scrollHeight > 48)) setTall(active)
-  }, [draft, active, pill])
   const permission = state.permissions[0]
-  const once = onlyOnce(permission)
+  const sidePermission = sideChat?.thread.permissions[0]
   const last = state.items.at(-1)
+
+  // A Cursor-style action follows any non-empty native selection in the main conversation.
+  const capture = useCallback(() => {
+    if (overlay !== null || question !== null) return
+    const selection = window.getSelection()
+    const root = document.querySelector<HTMLElement>('.thread[data-main]')
+    if (!selection || selection.isCollapsed || selection.rangeCount === 0 || !root) return setPicked(null)
+    const range = selection.getRangeAt(0)
+    if (!root.contains(range.commonAncestorContainer)) return setPicked(null)
+    const segments = selectionSegments(range, root)
+    if (segments.length === 0) return setPicked(null)
+    const rect = selectionRect(range)
+    if (!rect) return setPicked(null)
+    const left = Math.min(Math.max(8, rect.left + rect.width / 2), Math.max(8, window.innerWidth - 8))
+    setPicked({ segments, rect, left, above: rect.top > 56 })
+  }, [overlay, question])
+
+  useEffect(() => {
+    if (overlay !== null || question !== null) return
+    document.addEventListener('selectionchange', capture)
+    document.addEventListener('mouseup', capture)
+    document.addEventListener('keyup', capture)
+    window.addEventListener('scroll', capture, true)
+    window.addEventListener('resize', capture)
+    // Refresh after an overlay closes, when the selection may have moved.
+    capture()
+    return () => {
+      document.removeEventListener('selectionchange', capture)
+      document.removeEventListener('mouseup', capture)
+      document.removeEventListener('keyup', capture)
+      window.removeEventListener('scroll', capture, true)
+      window.removeEventListener('resize', capture)
+    }
+  }, [capture, overlay, question])
+  useEffect(() => setPicked(null), [active])
+
+  const moveSelection = useCallback(() => {
+    if (!picked) return
+    const segments = picked.segments
+    setPicked(null)
+    window.getSelection()?.removeAllRanges()
+    setProblem(null)
+    void api.sideChat(segments)
+  }, [api, picked])
+
+  const closeSide = useCallback(() => {
+    setOverlay((o) => (o === 'side-models' ? null : o))
+    void api.closeSideChat()
+  }, [api])
+
+  const choose = useCallback((option: OptionKind, value: string) => {
+    setProblem(null)
+    void api.setOption(option, value).then(setProblem)
+  }, [api])
+  const chooseSide = useCallback((option: OptionKind, value: string) => {
+    setSideProblem(null)
+    void api.sideSetOption(option, value).then(setSideProblem)
+  }, [api])
+
   useEffect(() => {
     const before = seen.current
     const now = { id: active, status: state.status, permission: permission?.id ?? '' }
@@ -114,6 +170,26 @@ export function App({ api }: { api: Api }) {
       setNews(last?.kind === 'notice' ? 'The turn ended early. See the last message.' : `${AGENTS[app.agent]} finished.`)
     } else setNews('')
   }, [active, state.status, permission, last, app.agent])
+
+  // The side chat announces its own approvals and turn ends too.
+  useEffect(() => {
+    if (!sideChat) return void (sideSeen.current = { id: '', status: '', permission: '' })
+    const before = sideSeen.current
+    const now = { id: sideChat.id, status: sideChat.thread.status, permission: sidePermission?.id ?? '' }
+    sideSeen.current = now
+    if (before.id !== now.id) return
+    if (sidePermission && before.permission !== now.permission) {
+      const said = `Approval needed: ${sidePermission.title} ${sidePermission.detail?.split('\n')[0] ?? ''}`.trim()
+      return setNews((was) => (was === said ? `${said}\u00a0` : said))
+    }
+    if (before.permission && !now.permission) setNews('')
+    if (before.status === now.status) return
+    if (now.status === 'error') setNews('The agent stopped with an error.')
+    else if (before.status === 'running' && now.status === 'ready') {
+      setNews(sideChat.thread.items.at(-1)?.kind === 'notice' ? 'The turn ended early. See the last message.' : `${AGENTS[sideChat.agent]} finished.`)
+    } else setNews('')
+  }, [sideChat, sidePermission, sideChat?.thread.status, sideChat?.thread.items])
+
   // Undo is offered for a while, and only until you move on. The menu keeps it.
   useEffect(() => {
     if (!app.deleted) return setOffer(null)
@@ -133,11 +209,10 @@ export function App({ api }: { api: Api }) {
   }, [sidebar])
   const workspace = app.workspaces.find((w) => w.path === state.folder)
   const saved = workspace?.threads.find((t) => t.id === app.activeId)
-  const kind = modeKind(state.modes)
-  const { model, thinking } = state.settings
-  const modelName = model?.choices.find((c) => c.value === model.current)?.name
-  const level = thinking?.choices.find((c) => c.value === thinking.current)?.name
   const waiting = app.workspaces.flatMap((w) => w.threads).filter((t) => t.waiting && t.id !== app.activeId)
+  const sideParent = sideChat ? app.workspaces.flatMap((w) => w.threads).find((t) => t.id === sideChat.parentId) : undefined
+  const sideParentTitle = sideParent?.title ?? threadTitle(state)
+  const sideWorkspace = sideChat ? app.workspaces.find((w) => w.path === sideChat.thread.folder) ?? workspace : undefined
 
   // A prompt that could not go comes back to the composer, once, unless something else is being written.
   const returned = useRef(new Map<string, string>())
@@ -148,11 +223,28 @@ export function App({ api }: { api: Api }) {
     returned.current.set(active, text)
     setDrafts((all) => (all[active] ? all : { ...all, [active]: text }))
   }, [active, state.unsent])
+  useEffect(() => {
+    if (!sideChat) return
+    const key = `side:${sideChat.id}`
+    const text = sideChat.thread.unsent
+    if (!text) return void returned.current.delete(key)
+    if (returned.current.get(key) === text) return
+    returned.current.set(key, text)
+    setDrafts((all) => (all[key] ? all : { ...all, [key]: text }))
+  }, [sideChat?.id, sideChat?.thread.unsent])
 
   // A pending permission card focuses its own safe choice; don't take that away.
   const asking = state.permissions.length > 0
-  useEffect(() => { if (!asking && !covered.current) composer.current?.focus() }, [app.activeId, state.status, asking])
+  const sideAsking = Boolean(sideChat?.thread.permissions.length)
+  useEffect(() => { if (!asking && !sideAsking && !sideChat && !covered.current) composer.current?.focus() }, [app.activeId, state.status, asking, sideAsking, sideChat])
+  useEffect(() => {
+    if (!sideChat || sideAsking || covered.current) return
+    const at = document.activeElement
+    if (at instanceof HTMLTextAreaElement && at.value) return
+    sideComposer.current?.focus()
+  }, [sideChat?.id, sideChat?.thread.status, sideAsking])
   useEffect(() => setProblem(null), [app.activeId])
+  useEffect(() => { setSideProblem(null); setOverlay((o) => (o === 'side-models' ? null : o)) }, [sideChat?.id])
 
   const askRemoveThread = useCallback((thread: ThreadInfo) => setQuestion({
     title: 'Delete thread?', detail: `“${thread.title}” will be removed from Plan Flow. A copy of the session stays with ${AGENTS[thread.agent]}.`,
@@ -169,10 +261,6 @@ export function App({ api }: { api: Api }) {
     void opening.then(setProblem)
   }, [])
 
-  const choose = useCallback((option: OptionKind, value: string) => {
-    setProblem(null)
-    void api.setOption(option, value).then(setProblem)
-  }, [api])
   // The agent can be changed until the first prompt. After that, asking for another starts a thread.
   const switchAgent = (agent: AgentName): void => {
     if (state.items.length > 0) setOverlay(null)
@@ -186,8 +274,18 @@ export function App({ api }: { api: Api }) {
     setQuestion({ title: 'Restart background agents?', detail: 'A turn is running. It will be stopped.', action: 'Restart', run: restart })
   }, [api, working])
 
+  const focusedApproval = () => {
+    const card = document.activeElement?.closest('.permission')
+    if (!card) return null
+    const inSide = card.closest('.sidechat') !== null
+    const target = inSide ? sidePermission : permission
+    const once = onlyOnce(target)
+    return target && once ? { permission: target.id, option: once.id, side: inSide } : null
+  }
+
   const commands = useMemo<Command[]>(() => [
     { id: 'palette', title: 'Show commands', key: 'mod+k', run: () => setOverlay((o) => (o === 'palette' ? null : 'palette')) },
+    { id: 'sidechat.move', title: 'Move selection to side chat', icon: LuMessagesSquare, enabled: () => picked !== null, run: moveSelection },
     { id: 'workspaces', title: 'Switch workspace…', key: 'mod+o', run: () => setOverlay((o) => (o === 'workspaces' ? null : 'workspaces')) },
     { id: 'models', title: 'Choose model…', key: 'mod+shift+m', run: () => setOverlay((o) => (o === 'models' ? null : 'models')) },
     { id: 'thread.new', title: 'New thread', key: 'mod+n', run: () => void api.newThread() },
@@ -205,21 +303,31 @@ export function App({ api }: { api: Api }) {
       run: () => void api.restoreThread(),
     },
     { id: 'sidebar', title: 'Toggle sidebar', key: 'mod+b', run: toggleSidebar },
-    { id: 'info', title: 'Toggle info pane', key: 'mod+j', run: toggleInfo },
+    {
+      id: 'info', title: sideChat ? 'Close side chat' : 'Toggle info pane', key: 'mod+j',
+      run: () => { if (sideChat) closeSide(); else toggleInfo() },
+    },
     { id: 'composer', title: 'Focus prompt', key: 'mod+l', run: () => composer.current?.focus() },
     { id: 'agents.restart', title: 'Restart background agents', run: restartAgents },
     { id: 'stop', title: 'Stop the agent', key: 'escape', enabled: () => running, run: () => void api.stop() },
+    { id: 'sidechat.stop', title: 'Stop the side chat agent', key: 'escape', enabled: () => sideRunning && !running, run: () => void api.sideStop() },
     // Only from within the card, so that it cannot be a habit typed into the prompt. Never "always".
     {
       id: 'approve', title: 'Allow once', key: 'mod+enter',
-      enabled: () => once !== undefined && document.activeElement?.closest('.permission') != null,
-      run: () => void api.answer(permission!.id, once!.id),
+      enabled: () => focusedApproval() !== null,
+      run: () => {
+        const target = focusedApproval()
+        if (!target) return
+        if (target.side) void api.sideAnswer(target.permission, target.option)
+        else void api.answer(target.permission, target.option)
+      },
     },
     ...state.modes.map((mode) => ({
-      id: `mode.${mode.id}`, title: kind === 'Mode' ? `Mode: ${mode.name}` : mode.name, run: () => void api.setMode(mode.id),
+      id: `mode.${mode.id}`, title: modeKind(state.modes) === 'Mode' ? `Mode: ${mode.name}` : mode.name, run: () => void api.setMode(mode.id),
     })),
-    ...(thinking?.choices ?? []).map((c) => ({ id: `thinking.${c.value}`, title: `Thinking: ${c.name}`, run: () => choose('thinking', c.value) })),
-  ], [api, running, saved, workspace, state.modes, thinking, choose, permission, once, askRemoveThread, askRemoveWorkspace, toggleSidebar, toggleInfo, app.deleted, restartAgents])
+    ...(state.settings.thinking?.choices ?? []).map((c) => ({ id: `thinking.${c.value}`, title: `Thinking: ${c.name}`, run: () => choose('thinking', c.value) })),
+  ], [api, running, sideRunning, saved, workspace, state.modes, state.settings.thinking, choose, permission, sidePermission, askRemoveThread, askRemoveWorkspace, toggleSidebar, toggleInfo,
+    app.deleted, restartAgents, picked, moveSelection, sideChat, closeSide])
 
   // An open overlay owns the keyboard and the menus, apart from what toggles it.
   const blocked = useCallback((id: string) => question !== null || (overlay !== null && id !== overlay), [overlay, question])
@@ -262,11 +370,17 @@ export function App({ api }: { api: Api }) {
   }, [commands, blocked, twice])
 
   const send = (): void => {
-    if (!sendable || !draft.trim()) return
+    if (!draft.trim()) return
     setOffer(null)
     setDraft('')
     setProblem(null)
     void api.prompt(draft)
+  }
+  const sendSide = (): void => {
+    if (!sideChat || !sideDraft.trim()) return
+    setSideDraft('')
+    setSideProblem(null)
+    void api.sidePrompt(sideDraft)
   }
 
   const choices: Command[] = app.workspaces.map((w) => ({
@@ -288,6 +402,7 @@ export function App({ api }: { api: Api }) {
       <LuPanelLeft aria-hidden />
     </button>
   )
+  const paneOpen = info || Boolean(sideChat)
 
   return (
     <div className="app" data-sidebar={sidebar} data-info={info}>
@@ -317,12 +432,16 @@ export function App({ api }: { api: Api }) {
               </button>
             )}
           </div>
-          <button type="button" className="icon info-toggle" aria-label="Toggle info pane" aria-pressed={info} title={`Info  ${label('mod+j')}`} onClick={toggleInfo}>
+          <button
+            type="button" className="icon info-toggle" aria-label={sideChat ? 'Hide side chat' : 'Toggle info pane'} aria-pressed={paneOpen}
+            title={sideChat ? `Hide side chat  ${label('mod+j')}` : `Info  ${label('mod+j')}`}
+            onClick={() => { if (sideChat) closeSide(); else toggleInfo() }}
+          >
             <LuPanelRight aria-hidden />
           </button>
         </header>
         <Thread
-          key={active} state={state} agent={app.agent}
+          key={active} state={state} agent={app.agent} main
           onChooseModel={() => setOverlay('models')} onRetry={(text) => { setProblem(null); void api.prompt(text) }}
         />
         {state.status === 'error' && (
@@ -345,74 +464,70 @@ export function App({ api }: { api: Api }) {
             </div>
           </div>
         )}
-        <form className="composer column" onSubmit={(e) => { e.preventDefault(); send() }}>
-          {problem && <p className="problem" role="alert">{problem}</p>}
-          <div className={pill ? 'box pill' : 'box'}>
-            <textarea
-              ref={composer} value={draft} rows={1} aria-label="Prompt" placeholder={fresh ? 'Ask for anything' : 'Send follow-up'}
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => {
-                // With ⌘ it is the approval shortcut, never a send.
-                if (e.key === 'Enter' && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.nativeEvent.isComposing) { e.preventDefault(); send() }
-              }}
+        <Composer
+          id={active} state={state} agent={app.agent} draft={draft} onDraft={setDraft}
+          onSubmit={send} onStop={() => void api.stop()}
+          placeholder={fresh ? 'Ask for anything' : 'Send follow-up'} fresh={fresh}
+          workspace={workspace ? { name: workspace.name, label: workspace.label, home: workspace.home } : null}
+          workspaceOpen={overlay === 'workspaces'} onWorkspace={() => setOverlay('workspaces')}
+          modelOpen={overlay === 'models'} onModel={() => setOverlay('models')}
+          onMode={(mode) => void api.setMode(mode)} problem={problem} inputRef={composer}
+        >
+          {overlay === 'workspaces' && (
+            <Palette
+              above label="Workspaces" placeholder="Search or type a path…"
+              commands={choices} extra={typedPath}
+              // Back to typing, however the selector was opened.
+              returnTo={composer} onClose={() => setOverlay(null)}
             />
-            <div className="controls">
-              {!pill && (
-                <button
-                  type="button" className="workspace chooser" aria-label="Workspace" title={`${workspace?.label ?? ''}  ${label('mod+o')}`}
-                  aria-expanded={overlay === 'workspaces'} onClick={() => setOverlay('workspaces')}
-                >
-                  {workspace?.home ? <LuHouse aria-hidden /> : <LuFolder aria-hidden />}
-                  <span>{workspace?.name ?? '…'}</span>
-                  <LuChevronDown aria-hidden />
-                </button>
-              )}
-              <button
-                type="button" className="model chooser" aria-haspopup="dialog"
-                aria-label={`Model: ${[AGENTS[app.agent], modelName, level].filter(Boolean).join(', ')}`} aria-expanded={overlay === 'models'}
-                title={`${AGENTS[app.agent]}${modelName ? ` · ${modelName}` : ''}  ${label('mod+shift+m')}`}
-                onClick={() => setOverlay('models')}
-              >
-                <span className="agent-name">{AGENTS[app.agent]}</span>
-                {modelName && <span className="model-name">{modelName}</span>}
-                {level && <span className="level">{level}</span>}
-                <LuChevronDown aria-hidden />
-              </button>
-              {state.modes.length > 0 && (
-                <PopUp label={kind} value={state.mode ?? ''} onChange={(mode) => void api.setMode(mode)} options={state.modes} />
-              )}
-              {running
-                ? <button type="button" className="send" aria-label="Stop" title="Stop  esc" onClick={() => void api.stop()}><LuSquare aria-hidden /></button>
-                : <button type="submit" className="send" aria-label="Send" title="Send  ↵" disabled={!sendable || !draft.trim()}><LuArrowUp aria-hidden /></button>}
-            </div>
-            {overlay === 'workspaces' && (
-              <Palette
-                above label="Workspaces" placeholder="Search or type a path…"
-                commands={choices} extra={typedPath}
-                // Back to typing, however the selector was opened.
-                returnTo={composer} onClose={() => setOverlay(null)}
-              />
-            )}
-            {overlay === 'models' && (
-              <ModelPicker
-                agent={app.agent} state={state} recent={app.recent} onAgent={switchAgent} onChoose={choose}
-                returnTo={composer} onClose={() => setOverlay(null)}
-              />
-            )}
-          </div>
-        </form>
+          )}
+          {overlay === 'models' && (
+            <ModelPicker
+              agent={app.agent} state={state} recent={app.recent} onAgent={switchAgent} onChoose={choose}
+              returnTo={composer} onClose={() => setOverlay(null)}
+            />
+          )}
+        </Composer>
         {fresh && <div className="below"><Recent app={app} now={now} onOpen={(id) => void api.openThread(id)} /></div>}
       </main>
-      {info && (
+      {paneOpen && (
         <>
-          <Resizer pane="info" size={infoSize} />
-          <div className="pane" style={infoSize.style}>
-        <aside className="info" aria-label="Info">
-          {/* Empty until extensions put their sections here. */}
-          <div className="drag" />
-        </aside>
+          <Resizer pane={sideChat ? 'side' : 'info'} size={sideChat ? sideSize : infoSize} />
+          <div className="pane" style={sideChat ? sideSize.style : infoSize.style}>
+            {sideChat ? (
+              <SidePanel
+                side={sideChat} parentTitle={sideParentTitle} workspace={sideWorkspace ?? null}
+                draft={sideDraft} onDraft={setSideDraft} onSubmit={sendSide} onStop={() => void api.sideStop()}
+                onRetry={(text) => { setSideProblem(null); void api.sidePrompt(text) }}
+                onAnswer={(id, option) => void api.sideAnswer(id, option)}
+                onModelOpen={() => setOverlay((o) => (o === 'side-models' ? null : 'side-models'))}
+                modelOpen={overlay === 'side-models'} onClose={closeSide}
+                onRestart={() => void api.openThread(sideChat.id)} problem={sideProblem} inputRef={sideComposer}
+              >
+                {overlay === 'side-models' && (
+                  <ModelPicker
+                    agent={sideChat.agent} state={sideChat.thread} recent={app.recent} onAgent={() => {}}
+                    onChoose={chooseSide} returnTo={sideComposer} onClose={() => setOverlay(null)} showAgents={false}
+                  />
+                )}
+              </SidePanel>
+            ) : (
+              <aside className="info" aria-label="Info">
+                {/* Empty until extensions put their sections here. */}
+                <div className="drag" />
+              </aside>
+            )}
           </div>
         </>
+      )}
+      {picked && overlay === null && question === null && (
+        <button
+          type="button" className="selection-action"
+          style={{ left: picked.left, top: picked.above ? picked.rect.top - 8 : picked.rect.bottom + 8, transform: picked.above ? 'translate(-50%, -100%)' : 'translate(-50%, 0)' }}
+          onMouseDown={(e) => e.preventDefault()} onClick={moveSelection}
+        >
+          <LuMessagesSquare aria-hidden /> Move to side chat
+        </button>
       )}
       <p className="sr" aria-live="polite">{news}</p>
       {overlay === 'palette' && <Palette commands={commands.filter((c) => c.id !== 'palette')} onClose={() => setOverlay(null)} />}
@@ -420,3 +535,4 @@ export function App({ api }: { api: Api }) {
     </div>
   )
 }
+

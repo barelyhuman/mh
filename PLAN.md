@@ -53,6 +53,7 @@ Rules
 - Row actions appear on hover or keyboard focus, never permanently.
 - Everything is a command: reachable from ⌘K and bindable to a key.
 - Quiet greys, system font, 1px lines, no shadows. Colour only where it means something; see DESIGN.md.
+- A side chat is a thread nested under its parent in the sidebar. Selecting part of a conversation moves that excerpt into the active side chat, shown in the existing right pane, without changing the parent.
 
 ## 3. What is core and what is an extension
 **Core** is what must work for an extension to be written or repaired:

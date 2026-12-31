@@ -1,4 +1,4 @@
-import type { AgentName, AppState, OptionKind } from './thread'
+import type { AgentName, AppState, ContextSegment, OptionKind } from './thread'
 
 export interface Api {
   getState(): Promise<AppState>
@@ -19,9 +19,17 @@ export interface Api {
   /** Stops the background daemon and every agent in it, then starts afresh. */
   restartAgents(): Promise<void>
   prompt(text: string): Promise<void>
+  /** Moves the selected part of the active thread into its side chat. */
+  sideChat(segments: ContextSegment[]): Promise<void>
   stop(): Promise<void>
   answer(permissionId: string, optionId: string): Promise<void>
   setMode(mode: string): Promise<void>
   /** Returns why it could not switch, or null. */
   setOption(kind: OptionKind, value: string): Promise<string | null>
+  sidePrompt(text: string): Promise<void>
+  sideStop(): Promise<void>
+  sideAnswer(permissionId: string, optionId: string): Promise<void>
+  sideSetMode(mode: string): Promise<void>
+  sideSetOption(kind: OptionKind, value: string): Promise<string | null>
+  closeSideChat(): Promise<void>
 }

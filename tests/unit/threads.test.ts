@@ -543,3 +543,201 @@ describe('a prompt sent while the agent is starting', () => {
     expect(a.store.load(id)!.items.map((i) => i.kind)).toContain('notice')
   })
 })
+
+
+describe('side chats', () => {
+  const items = (a: App) => a.threads.state().thread.items
+  const side = (a: App) => a.threads.state().sideChat!
+  const sideReply = (a: App) => side(a).thread.items.filter((i) => i.kind === 'agent').at(-1)
+
+  it('moves a selected excerpt into the right panel, leaving the parent active and whole', async () => {
+    const a = await app()
+    await a.threads.setOption('model', 'acme/deep')
+    await send(a, 'first question')
+    const parentId = a.threads.state().activeId!
+    const before = items(a)
+    const context = [
+      { kind: 'user' as const, text: 'first question' },
+      { kind: 'agent' as const, text: 'You said: first question' },
+    ]
+    await a.threads.sideChat(context)
+    const state = a.threads.state()
+    const sideId = state.sideChat!.id
+    expect(state.activeId).toBe(parentId)
+    expect(state.thread.items).toEqual(before)
+    expect(state.sideChat).toMatchObject({ parentId, agent: 'pi', context, title: 'Side chat: first question' })
+    expect(state.sideChat!.thread.items).toEqual([])
+    expect(state.sideChat!.thread.settings.model?.current).toBe('acme/deep')
+    expect(all(a).find((t) => t.id === sideId)).toMatchObject({ parentId, title: 'Side chat: first question' })
+    expect(a.store.load(sideId)).toMatchObject({ parentId, title: 'Side chat: first question', items: [] })
+    expect(a.store.load(sideId)!.context!.map(({ kind, text }) => ({ kind, text }))).toEqual(context)
+
+    await a.threads.side!.prompt('why?')
+    expect(sideReply(a)).toMatchObject({ text: expect.stringContaining('User: first question') })
+    expect(sideReply(a)).toMatchObject({ text: expect.stringContaining('Assistant: You said: first question') })
+    expect(sideReply(a)).toMatchObject({ text: expect.stringContaining('why?') })
+    expect(a.store.load(sideId)!.context!.some((segment) => segment.pending)).toBe(false)
+
+    await a.threads.side!.prompt('which model')
+    expect(sideReply(a)).toMatchObject({ text: 'acme/deep high' })
+    await send(a, 'main still works')
+    expect(items(a).at(-1)).toMatchObject({ kind: 'agent', text: 'You said: main still works' })
+    expect(a.threads.state().sideChat!.id).toBe(sideId)
+  })
+
+  it('appends a later selection to the current active side chat, sending it once on the next prompt', async () => {
+    const a = await app()
+    await send(a, 'parent')
+    await a.threads.sideChat([{ kind: 'user', text: 'parent' }])
+    const sideId = side(a).id
+    await a.threads.side!.prompt('one')
+    expect(sideReply(a)).toMatchObject({ text: expect.stringContaining('User: parent') })
+    await a.threads.sideChat([{ kind: 'agent', text: 'later excerpt' }])
+    expect(side(a).id).toBe(sideId)
+    expect(side(a).context).toEqual([
+      { kind: 'user', text: 'parent' }, { kind: 'agent', text: 'later excerpt' },
+    ])
+    expect(all(a).filter((t) => t.parentId)).toHaveLength(1)
+    await a.threads.side!.prompt('two')
+    expect(sideReply(a)).toMatchObject({ text: expect.stringContaining('Assistant: later excerpt') })
+    expect(sideReply(a)).toMatchObject({ text: expect.stringContaining('two') })
+    expect(sideReply(a)!.text).not.toContain('User: parent')
+    await a.threads.side!.prompt('three')
+    expect(sideReply(a)).toMatchObject({ text: 'You said: three' })
+  })
+
+  it('reopens the saved side chat when a selection is moved after closing the panel', async () => {
+    const a = await app()
+    await send(a, 'parent')
+    await a.threads.sideChat([{ kind: 'user', text: 'first' }])
+    const sideId = side(a).id
+    a.threads.closeSideChat()
+    expect(a.threads.state().sideChat).toBeNull()
+    expect(a.threads.state().activeId).not.toBeNull()
+    await a.threads.sideChat([{ kind: 'agent', text: 'second' }])
+    expect(side(a).id).toBe(sideId)
+    expect(side(a).context).toEqual([{ kind: 'user', text: 'first' }, { kind: 'agent', text: 'second' }])
+  })
+
+  it('ignores an empty or malformed selection', async () => {
+    const a = await app()
+    await send(a, 'one')
+    const before = a.threads.state()
+    await a.threads.sideChat([])
+    await a.threads.sideChat([{ kind: 'nope' as never, text: 'x' }])
+    await a.threads.sideChat([{ kind: 'user', text: '   ' }])
+    expect(a.threads.state()).toEqual(before)
+  })
+
+  it('brings pending context back on its first prompt after a restart', async () => {
+    const a = await app()
+    await send(a, 'remember this')
+    const parentId = a.threads.state().activeId!
+    await a.threads.sideChat([{ kind: 'user', text: 'remember this' }])
+    const sideId = side(a).id
+    a.threads.dispose(); a.store.close(); made.pop()
+
+    const b = await app(a.root)
+    await b.threads.openThread(sideId)
+    expect(b.threads.state().activeId).toBe(parentId)
+    expect(side(b).id).toBe(sideId)
+    expect(side(b).context).toEqual([{ kind: 'user', text: 'remember this' }])
+    await b.threads.side!.prompt('follow up')
+    expect(sideReply(b)).toMatchObject({ text: expect.stringContaining('User: remember this') })
+    expect(sideReply(b)).toMatchObject({ text: expect.stringContaining('follow up') })
+    expect(b.store.load(parentId)!.items).toHaveLength(2)
+  })
+
+  it('does not repeat context after its side chat has had a turn, across a restart', async () => {
+    const root = folder()
+    const a = await app(root)
+    await send(a, 'parent')
+    await a.threads.sideChat([{ kind: 'user', text: 'parent' }])
+    const sideId = side(a).id
+    await a.threads.side!.prompt('side')
+    expect(sideReply(a)).toMatchObject({ text: expect.stringContaining('User: parent') })
+    a.threads.dispose(); a.store.close(); made.pop()
+
+    const b = await app(root)
+    await b.threads.openThread(sideId)
+    await b.threads.side!.prompt('again')
+    expect(sideReply(b)).toMatchObject({ text: 'You said: again' })
+  })
+
+  it('closes the panel, keeping the saved chat, and disposes an idle agent', async () => {
+    const a = await app()
+    await send(a, 'parent')
+    await a.threads.sideChat([{ kind: 'user', text: 'parent' }])
+    const sideId = side(a).id
+    const session = a.threads.side!
+    const dispose = vi.spyOn(session, 'dispose')
+    a.threads.closeSideChat()
+    expect(a.threads.state().sideChat).toBeNull()
+    expect(dispose).toHaveBeenCalled()
+    expect(a.store.load(sideId)).not.toBeNull()
+    await a.threads.openThread(sideId)
+    expect(side(a).id).toBe(sideId)
+  })
+
+  it('lets a running side chat finish after its panel closes, then lets its agent go', async () => {
+    const a = await app()
+    await send(a, 'parent')
+    await a.threads.sideChat([{ kind: 'user', text: 'parent' }])
+    const session = a.threads.side!
+    const dispose = vi.spyOn(session, 'dispose')
+    const turn = session.prompt('write the note')
+    await vi.waitFor(() => expect(session.state.permissions).toHaveLength(1))
+    a.threads.closeSideChat()
+    expect(a.threads.state().sideChat).toBeNull()
+    expect(dispose).not.toHaveBeenCalled()
+    session.answer(session.state.permissions[0]!.id, 'yes')
+    await turn
+    await vi.waitFor(() => expect(dispose).toHaveBeenCalled())
+    expect(a.threads.state().workspaces[0]!.threads.find((t) => t.parentId)?.running).toBe(false)
+  })
+
+  it('switches a side chat’s model without changing the main one, and ignores it when closed', async () => {
+    const a = await app()
+    expect(await a.threads.setSideOption('model', 'acme/deep')).toBeNull()
+    await send(a, 'parent')
+    await a.threads.sideChat([{ kind: 'user', text: 'parent' }])
+    expect(await a.threads.setSideOption('model', 'acme/deep')).toBeNull()
+    expect(side(a).thread.settings.model?.current).toBe('acme/deep')
+    expect(a.threads.state().thread.settings.model?.current).toBe('acme/swift')
+    await a.threads.side!.setMode('plan')
+    expect(side(a).thread.mode).toBe('plan')
+    expect(a.threads.state().thread.mode).toBe('default')
+    a.threads.closeSideChat()
+    expect(await a.threads.setSideOption('model', 'acme/swift')).toBeNull()
+  })
+
+  it('removes side chats with their parent, and restores them on undo', async () => {
+    const a = await app()
+    await send(a, 'parent')
+    const parentId = a.threads.state().activeId!
+    await a.threads.sideChat([{ kind: 'user', text: 'parent' }])
+    const sideId = side(a).id
+    await a.threads.side!.prompt('side')
+    await a.threads.removeThread(parentId)
+    expect(all(a)).toEqual([])
+    expect(a.threads.state().sideChat).toBeNull()
+    expect(a.store.load(sideId)).toBeNull()
+    await a.threads.restoreThread()
+    expect(a.threads.state().activeId).toBe(parentId)
+    expect(all(a).map((t) => t.id).sort()).toEqual([parentId, sideId].sort())
+    expect(a.store.load(sideId)!.items).toHaveLength(2)
+  })
+
+  it('removes a side chat without touching its parent', async () => {
+    const a = await app()
+    await send(a, 'parent')
+    const parentId = a.threads.state().activeId!
+    await a.threads.sideChat([{ kind: 'user', text: 'parent' }])
+    const sideId = side(a).id
+    await a.threads.removeThread(sideId)
+    expect(a.threads.state().sideChat).toBeNull()
+    expect(a.threads.state().activeId).toBe(parentId)
+    expect(a.store.load(parentId)).not.toBeNull()
+    expect(a.store.load(sideId)).toBeNull()
+  })
+})

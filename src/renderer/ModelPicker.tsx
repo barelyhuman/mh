@@ -12,6 +12,8 @@ interface Props {
   onChoose: (kind: OptionKind, value: string) => void
   onClose: () => void
   returnTo: RefObject<HTMLElement | null>
+  /** A side chat keeps its parent's agent, so it has no agent tabs. */
+  showAgents?: boolean
 }
 
 /** Every word, in any order, against the name, the id and the provider. */
@@ -32,7 +34,7 @@ function grouped(choices: Choice[], recent: string[], query: string): { group: s
   ]
 }
 
-export function ModelPicker({ agent, state, recent, onAgent, onChoose, onClose, returnTo }: Props) {
+export function ModelPicker({ agent, state, recent, onAgent, onChoose, onClose, returnTo, showAgents = true }: Props) {
   const { model, thinking } = state.settings
   const [query, setQuery] = useState('')
   const [moved, setMoved] = useState<number | null>(null)
@@ -115,17 +117,19 @@ export function ModelPicker({ agent, state, recent, onAgent, onChoose, onClose, 
         // A click on anything that cannot take focus lands here; give it back to the search, so keys keep working.
         tabIndex={-1} onFocus={(e) => { if (e.target === panel.current) input.current?.focus() }}
       >
-        <div className="tabs" role="tablist" aria-label="Agent">
-          {(Object.keys(AGENTS) as AgentName[]).map((name) => (
-            <button
-              type="button" key={name} id={`agent-${name}`} tabIndex={name === agent ? 0 : -1} onClick={() => { if (name !== agent) onAgent(name) }}
-              // Once the thread is used, the other agent is an action, not a tab.
-              {...(untouched || name === agent ? { role: 'tab', 'aria-selected': name === agent } : {})}
-            >
-              {name === agent || untouched ? AGENTS[name] : `New thread with ${AGENTS[name]}`}
-            </button>
-          ))}
-        </div>
+        {showAgents && (
+          <div className="tabs" role="tablist" aria-label="Agent">
+            {(Object.keys(AGENTS) as AgentName[]).map((name) => (
+              <button
+                type="button" key={name} id={`agent-${name}`} tabIndex={name === agent ? 0 : -1} onClick={() => { if (name !== agent) onAgent(name) }}
+                // Once the thread is used, the other agent is an action, not a tab.
+                {...(untouched || name === agent ? { role: 'tab', 'aria-selected': name === agent } : {})}
+              >
+                {name === agent || untouched ? AGENTS[name] : `New thread with ${AGENTS[name]}`}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="search">
           <LuSearch aria-hidden />
           <input
@@ -137,7 +141,7 @@ export function ModelPicker({ agent, state, recent, onAgent, onChoose, onClose, 
         </div>
         {state.status === 'running' && <p className="wait">Wait for the turn to finish to switch.</p>}
         {starting && model && <p className="wait">Starting {AGENTS[agent]}…</p>}
-        <div className="panel" role="tabpanel" aria-labelledby={`agent-${agent}`}>
+        <div className="panel" role="tabpanel" aria-labelledby={showAgents ? `agent-${agent}` : undefined}>
         <ul id="models" role="listbox" aria-label="Models">
           {!empty && rows.map(({ group, choice }, i) => (
             <Fragment key={choice.value}>

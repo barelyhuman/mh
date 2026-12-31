@@ -2,12 +2,12 @@ import { randomUUID } from 'node:crypto'
 import { mkdirSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
-import { DEFAULT_AGENT, initialState, threadTitle, type AgentName, type AppState, type OptionKind, type ThreadState, type WorkspaceInfo } from '../shared/thread'
+import { DEFAULT_AGENT, initialState, sideChatContext, sideChatTitle, threadTitle, type AgentName, type AppState, type Chosen, type ContextKind, type ContextSegment, type OptionKind, type SideChatState, type ThreadState, type WorkspaceInfo } from '../shared/thread'
 import type { AgentCommands } from './agent'
 import { Session } from './session'
 import type { RemovedThread, Store } from './store'
 
-interface Live { session: Session; workspace: string; agent: AgentName; status: ThreadState['status']; queued?: string | null; born: number; settings?: ThreadState['settings'] }
+interface Live { session: Session; workspace: string; agent: AgentName; status: ThreadState['status']; queued?: string | null; born: number; settings?: ThreadState['settings']; parentId?: string; context?: ContextSegment[]; parentTitle?: string }
 
 /** An agent opened ahead of time, so that the next new thread does not wait. */
 interface Spare { session: Session; workspace: string; born: number }
@@ -25,6 +25,8 @@ export interface ThreadOptions {
 export class Threads {
   private live = new Map<string, Live>()
   private activeId: string | null = null
+  /** The side chat shown in the right pane, if any. */
+  private sideId: string | null = null
   /** The last thread deleted, until another is or it is restored. */
   private removed: { title: string; thread: RemovedThread } | null = null
   private spares = new Map<AgentName, Spare>()
@@ -52,8 +54,20 @@ export class Threads {
   async attach(): Promise<void> {
     if (this.options.spares) this.recycle()
     const entries = [...this.live]
-    const found = entries.find(([, e]) => e.session.state.permissions.length > 0) ?? entries.find(([, e]) => working(e.session.state))
-    if (found) return this.activate(found[0])
+    const found = entries.find(([, e]) => !e.parentId && e.session.state.permissions.length > 0)
+      ?? entries.find(([, e]) => !e.parentId && working(e.session.state))
+    if (found) {
+      this.activate(found[0])
+      const side = entries.find(([id, e]) => e.parentId === found[0] && (e.session.state.permissions.length > 0 || working(e.session.state)))
+      if (side) await this.openSideChat(side[0])
+      return
+    }
+    const side = entries.find(([, e]) => e.parentId && (e.session.state.permissions.length > 0 || working(e.session.state)))
+    if (side) {
+      await this.openThread(side[1].parentId!)
+      await this.openSideChat(side[0])
+      return
+    }
     const current = this.current
     // An unused agent that has sat for long is as stale as an old spare.
     if (current && this.options.spares && current.session.state.items.length === 0 && Date.now() - current.born >= this.spareAge) {
@@ -73,6 +87,10 @@ export class Threads {
     return this.activeId ? this.live.get(this.activeId)?.session ?? null : null
   }
 
+  get side(): Session | null {
+    return this.sideId ? this.live.get(this.sideId)?.session ?? null : null
+  }
+
   state(): AppState {
     const stored = this.store.list()
     const paths = [this.home, ...stored.map((w) => w.path).filter((p) => p !== this.home)]
@@ -87,7 +105,20 @@ export class Threads {
       }),
     }))
     const agent = this.current?.agent ?? DEFAULT_AGENT
-    return { workspaces, activeId: this.activeId, agent, recent: this.store.recent(agent), thread: this.active?.state ?? initialState, deleted: this.removed && { id: String(this.removed.thread.row['id']), title: this.removed.title } }
+    const sideId = this.sideId
+    const side = sideId ? this.live.get(sideId) : undefined
+    const sideChat: SideChatState | null = sideId && side?.parentId ? {
+      id: sideId,
+      parentId: side.parentId,
+      title: sideChatTitle(viewContext(side.context), side.parentTitle ?? 'the main thread'),
+      agent: side.agent,
+      context: viewContext(side.context),
+      thread: side.session.state,
+    } : null
+    return {
+      workspaces, activeId: this.activeId, agent, recent: this.store.recent(agent), thread: this.active?.state ?? initialState,
+      deleted: this.removed && { id: String(this.removed.thread.row['id']), title: this.removed.title }, sideChat,
+    }
   }
 
   async newThread(agent: AgentName = DEFAULT_AGENT, workspace?: string): Promise<void> {
@@ -104,8 +135,16 @@ export class Threads {
 
   /** Switches the active thread's model or thinking level. Returns why it could not, or null. */
   async setOption(kind: OptionKind, value: string): Promise<string | null> {
-    const id = this.activeId
-    const entry = this.current
+    return this.setOptionFor(this.activeId, kind, value)
+  }
+
+  /** Switches the open side chat's model or thinking level. */
+  async setSideOption(kind: OptionKind, value: string): Promise<string | null> {
+    return this.setOptionFor(this.sideId, kind, value)
+  }
+
+  private async setOptionFor(id: string | null, kind: OptionKind, value: string): Promise<string | null> {
+    const entry = id ? this.live.get(id) : undefined
     if (!id || !entry) return null
     const problem = await entry.session.setOption(kind, value)
     if (problem) return problem
@@ -143,13 +182,16 @@ export class Threads {
   }
 
   async openThread(id: string): Promise<void> {
-    const existing = this.live.get(id)
+    const live = this.live.get(id)
+    if (live?.parentId) return this.openSideChat(id)
+    const stored = this.store.load(id)
+    if (stored?.parentId) return this.openSideChat(id, stored)
+    const existing = live
     if (existing && existing.status !== 'error') {
       this.store.useWorkspace(existing.workspace)
       this.activate(id)
       return
     }
-    const stored = this.store.load(id)
     if (!stored) return
     this.drop(id)
     this.store.useWorkspace(stored.workspace)
@@ -159,15 +201,119 @@ export class Threads {
     await entry.session.open(stored.workspace, { items: stored.items, sessionId: stored.sessionId }, stored.chosen, this.store.offered(stored.agent))
   }
 
+  /** Opens a saved side chat in the right pane, keeping its parent as the active thread. */
+  private async openSideChat(id: string, stored?: { parentId?: string; workspace: string; agent: AgentName; items: ThreadState['items']; sessionId: string; chosen?: Chosen; context?: ContextSegment[] }): Promise<void> {
+    const live = this.live.get(id)
+    if (live && live.status !== 'error') {
+      if (live.parentId && this.activeId !== live.parentId) await this.openThread(live.parentId)
+      this.sideId = id
+      this.onChange()
+      return
+    }
+    const data = stored ?? this.store.load(id)
+    if (!data?.parentId) return
+    if (this.activeId !== data.parentId) await this.openThread(data.parentId)
+    const opened = this.live.get(id)
+    if (opened && opened.status !== 'error') {
+      this.sideId = id
+      this.onChange()
+      return
+    }
+    this.drop(id)
+    this.store.useWorkspace(data.workspace)
+    const entry = this.add(id, data.workspace, data.agent)
+    entry.parentId = data.parentId
+    entry.context = data.context ?? []
+    entry.parentTitle = this.store.load(data.parentId)?.title ?? 'the main thread'
+    this.sideId = id
+    this.onChange()
+    await entry.session.open(
+      data.workspace, { items: data.items, sessionId: data.sessionId }, data.chosen,
+      this.store.offered(data.agent), { context: pendingContext(entry.context), seed: data.parentId !== undefined && data.items.length === 0 },
+    )
+  }
+
+  /** Moves a selected part of the active conversation into its side chat. */
+  async sideChat(segments: ContextSegment[]): Promise<void> {
+    const parentId = this.activeId
+    const parent = this.current
+    const clean = cleanContext(segments)
+    if (!parentId || !parent || clean.length === 0) return
+    let sideId = this.sideId && this.live.get(this.sideId)?.parentId === parentId ? this.sideId : null
+    if (!sideId) {
+      const existing = this.store.list().flatMap((w) => w.threads).find((t) => t.parentId === parentId)
+      if (existing) {
+        await this.openSideChat(existing.id)
+        sideId = this.sideId
+      }
+    }
+    if (!sideId) return this.createSideChat(parentId, parent, clean)
+    const entry = this.live.get(sideId)
+    if (!entry) return
+    const pending = clean.map((segment) => ({ ...segment, pending: true }))
+    entry.context = [...(entry.context ?? []), ...pending]
+    entry.parentTitle = entry.parentTitle ?? threadTitle(parent.session.state)
+    entry.session.appendContext(sideChatContext(clean))
+    this.persist(sideId, entry, false)
+    this.onChange()
+  }
+
+  private async createSideChat(parentId: string, parent: Live, segments: ContextSegment[]): Promise<void> {
+    const workspace = parent.workspace
+    const agent = parent.agent
+    const settings = parent.session.state.settings
+    const chosen: Chosen = parent.session.reported
+      ? { ...(settings.model && { model: settings.model.current }), ...(settings.thinking && { thinking: settings.thinking.current }) }
+      : this.store.lastChoice(agent)
+    const id = randomUUID()
+    const entry = this.add(id, workspace, agent)
+    entry.parentId = parentId
+    entry.parentTitle = threadTitle(parent.session.state)
+    entry.context = segments.map((segment) => ({ ...segment, pending: true }))
+    this.store.useWorkspace(workspace)
+    this.dropSpares((spare) => spare.workspace !== workspace)
+    this.sideId = id
+    this.onChange()
+    await entry.session.open(
+      workspace, { items: [], sessionId: '' }, chosen, this.store.offered(agent),
+      { context: sideChatContext(segments), seed: true },
+    )
+  }
+
+  /** Closes the side chat pane, disposing its agent once no turn is running. */
+  closeSideChat(): void {
+    this.closeSide()
+    this.onChange()
+  }
+
+  private closeSide(): void {
+    const id = this.sideId
+    if (!id) return
+    this.sideId = null
+    const entry = this.live.get(id)
+    if (entry && !working(entry.session.state)) this.drop(id)
+  }
+
   async removeThread(id: string): Promise<void> {
     const workspace = this.live.get(id)?.workspace ?? this.store.load(id)?.workspace
-    const wasActive = id === this.activeId
+    // Its live side chats are closed too, before the store takes its snapshot for an undo.
+    const subtree = new Set([id])
+    for (;;) {
+      const before = subtree.size
+      for (const [child, live] of this.live) if (live.parentId && subtree.has(live.parentId)) subtree.add(child)
+      if (subtree.size === before) break
+    }
     // A running turn is only saved at its ends; keep what there is, in case of an undo.
-    const entry = this.live.get(id)
-    if (entry) this.close(id, entry)
-    this.drop(id)
+    for (const gone of subtree) {
+      const entry = this.live.get(gone)
+      if (entry) this.close(gone, entry)
+      this.drop(gone)
+    }
     const thread = this.store.removeThread(id)
+    const gone = thread ? removedIds(thread) : [id]
+    if (this.sideId && gone.includes(this.sideId)) this.sideId = null
     if (thread) this.removed = { title: String(thread.row['title']), thread }
+    const wasActive = gone.includes(this.activeId ?? '')
     if (wasActive) {
       this.activeId = null
       await this.showLatest(workspace ?? this.home)
@@ -189,6 +335,7 @@ export class Threads {
   async removeWorkspace(path: string): Promise<void> {
     if (path === this.home) return
     const wasActive = this.activeId !== null && this.live.get(this.activeId)?.workspace === path
+    if (this.sideId && this.live.get(this.sideId)?.workspace === path) this.sideId = null
     for (const [id, entry] of this.live) if (entry.workspace === path) this.drop(id)
     this.dropSpares((spare) => spare.workspace === path)
     this.store.removeWorkspace(path)
@@ -201,6 +348,7 @@ export class Threads {
   /** Saves what is in flight and stops every agent. */
   dispose(): void {
     if (this.recycling) clearInterval(this.recycling)
+    this.sideId = null
     this.dropSpares(() => true)
     for (const [id, entry] of this.live) {
       this.close(id, entry)
@@ -247,6 +395,7 @@ export class Threads {
     const ready = spare?.session
     const session: Session = ready ?? new Session(this.commands[agent], () => {})
     session.onChange = (state) => this.changed(id, session, state)
+    session.onContextSent = () => this.contextSent(id, session)
     const entry: Live = { session, workspace, agent, status: ready?.state.status ?? 'idle', born: spare?.born ?? Date.now() }
     this.live.set(id, entry)
     return entry
@@ -254,8 +403,11 @@ export class Threads {
 
   private activate(id: string): void {
     const previous = this.activeId
+    if (previous && previous !== id) {
+      this.closeSide()
+      this.leave(previous)
+    }
     this.activeId = id
-    if (previous && previous !== id) this.leave(previous)
     this.replenish()
     this.onChange()
   }
@@ -354,15 +506,50 @@ export class Threads {
     if (before !== state.status || queued) this.persist(id, entry, state.status === 'running' || before === 'running' || Boolean(state.queued))
     if (id !== this.activeId && before === 'running' && state.status === 'ready') this.askAgain(session)
     this.onChange()
+    // A side chat closed while it was working is let go once its turn ends.
+    if (entry.parentId && id !== this.sideId && !working(state)) {
+      this.drop(id)
+      this.onChange()
+    }
+  }
+
+  private contextSent(id: string, session: Session): void {
+    const entry = this.live.get(id)
+    if (!entry || entry.session !== session || !entry.context?.some((segment) => segment.pending)) return
+    entry.context = entry.context.map(({ pending: _, ...segment }) => segment)
+    this.persist(id, entry, false)
   }
 
   private persist(id: string, entry: Live, bump: boolean): void {
     const { items, settings: { model, thinking } } = entry.session.state
-    if (items.length === 0) return
+    const context = entry.parentId ? entry.context ?? [] : []
+    if (items.length === 0 && context.length === 0) return
     // Until the agent answers, what is shown is remembered from elsewhere; the stored choice stands.
     const chosen = entry.session.reported && (model || thinking) ? { model: model?.current, thinking: thinking?.current } : undefined
-    this.store.save({ id, workspace: entry.workspace, agent: entry.agent, title: threadTitle({ items }), sessionId: entry.session.sessionId, items, chosen }, bump)
+    const title = entry.parentId ? sideChatTitle(viewContext(context), entry.parentTitle ?? 'the main thread') : threadTitle({ items })
+    this.store.save({
+      id, workspace: entry.workspace, agent: entry.agent, title, sessionId: entry.session.sessionId, items, chosen,
+      ...(entry.parentId ? { parentId: entry.parentId, context } : {}),
+    }, bump)
   }
+}
+
+function viewContext(context: ContextSegment[] | undefined): ContextSegment[] {
+  return (context ?? []).map(({ pending: _, ...segment }) => segment)
+}
+
+function pendingContext(context: ContextSegment[] | undefined): string | undefined {
+  const pending = (context ?? []).filter((segment) => segment.pending).map((segment) => ({ kind: segment.kind, text: segment.text }))
+  return pending.length ? sideChatContext(pending) : undefined
+}
+
+function cleanContext(segments: ContextSegment[]): ContextSegment[] {
+  const kinds = new Set<ContextKind>(['user', 'agent', 'tool', 'notice'])
+  return segments.flatMap((segment) => {
+    if (!segment || !kinds.has(segment.kind) || typeof segment.text !== 'string') return []
+    const text = segment.text.trim()
+    return text ? [{ kind: segment.kind, text }] : []
+  })
 }
 
 /** A turn is under way, or about to be. */
@@ -381,4 +568,8 @@ function same(a: string, b: string): boolean {
 function tilde(path: string): string {
   const home = homedir()
   return path === home ? '~' : path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path
+}
+
+function removedIds(thread: RemovedThread): string[] {
+  return [String(thread.row['id']), ...(thread.children ?? []).flatMap(removedIds)]
 }

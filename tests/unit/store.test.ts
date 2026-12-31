@@ -80,6 +80,24 @@ describe('store', () => {
     expect(store.load('1')).toEqual(thread('1', '/a'))
   })
 
+  it('keeps a side chat under its parent, and removes and restores the pair', () => {
+    const { dir, store } = setup()
+    const context = [{ kind: 'user' as const, text: 'parent' }]
+    store.save(thread('p', '/a', 'parent'), true)
+    store.save({ ...thread('c', '/a', 'side'), parentId: 'p', context }, true)
+    expect(store.load('c')).toMatchObject({ parentId: 'p', context })
+    expect(store.list().find((w) => w.path === '/a')!.threads.find((t) => t.id === 'c')).toMatchObject({ parentId: 'p' })
+    expect(store.list().find((w) => w.path === '/a')!.threads.find((t) => t.id === 'c')).not.toHaveProperty('context')
+    const removed = store.removeThread('p')!
+    expect(store.load('p')).toBeNull()
+    expect(store.load('c')).toBeNull()
+    expect(count(dir, 'items')).toBe(0)
+    store.restoreThread(removed)
+    expect(store.load('p')).toMatchObject({ items: thread('p', '/a', 'parent').items })
+    expect(store.load('c')).toMatchObject({ parentId: 'p', context, items: thread('c', '/a', 'side').items })
+    store.close()
+  })
+
   it('sets a damaged database aside and starts again', () => {
     const dir = folder()
     writeFileSync(join(dir, 'planflow.db'), 'this is not sqlite'.repeat(100))
