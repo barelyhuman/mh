@@ -3,12 +3,12 @@ import { join } from 'node:path'
 import { DatabaseSync, type SQLOutputValue } from 'node:sqlite'
 import type { AgentName, Chosen, ContextSegment, Item, OptionKind, Settings } from '../shared/thread'
 
-export interface StoredThread { id: string; workspace: string; agent: AgentName; title: string; sessionId: string; items: Item[]; chosen?: Chosen; parentId?: string; context?: ContextSegment[] }
-export interface StoredWorkspace { path: string; threads: { id: string; title: string; agent: AgentName; used: number; updated?: number; parentId?: string }[] }
+export interface StoredThread { id: string; workspace: string; agent: AgentName; title: string; sessionId: string; items: Item[]; chosen?: Chosen; parentId?: string; context?: ContextSegment[]; worktreePath?: string }
+export interface StoredWorkspace { path: string; threads: { id: string; title: string; agent: AgentName; used: number; updated?: number; parentId?: string; worktreePath?: string }[] }
 
 export interface RemovedThread { row: Record<string, SQLOutputValue>; items: Record<string, SQLOutputValue>[]; children?: RemovedThread[] }
 
-const VERSION = 5
+const VERSION = 6
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS workspaces (path TEXT PRIMARY KEY, used INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS threads (
@@ -21,7 +21,8 @@ const SCHEMA = `
     chosen TEXT,
     updated INTEGER,
     parent_id TEXT,
-    context TEXT
+    context TEXT,
+    worktree_path TEXT
   );
   CREATE TABLE IF NOT EXISTS preferences (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS items (
@@ -48,6 +49,8 @@ function connect(file: string): DatabaseSync {
     // Before version 5 there were no side chats.
     if (!columns.includes('parent_id')) db.exec('ALTER TABLE threads ADD COLUMN parent_id TEXT')
     if (!columns.includes('context')) db.exec('ALTER TABLE threads ADD COLUMN context TEXT')
+    // Before version 6 there were no worktrees.
+    if (!columns.includes('worktree_path')) db.exec('ALTER TABLE threads ADD COLUMN worktree_path TEXT')
     return db
   } catch (error) {
     db.close()
@@ -97,15 +100,17 @@ export class Store {
 
   /** Most recently used first, both levels. */
   list(): StoredWorkspace[] {
-    const threads = this.db.prepare('SELECT id, title, agent, used, updated, parent_id FROM threads WHERE workspace = ? ORDER BY used DESC')
+    const threads = this.db.prepare('SELECT id, title, agent, used, updated, parent_id, worktree_path FROM threads WHERE workspace = ? ORDER BY used DESC')
     return this.db.prepare('SELECT path FROM workspaces ORDER BY used DESC').all().map((row) => ({
       path: String(row['path']),
       threads: threads.all(String(row['path'])).map((t) => {
         const parentId = t['parent_id'] === null ? undefined : String(t['parent_id'])
+        const worktreePath = t['worktree_path'] === null ? undefined : String(t['worktree_path'])
         return {
           id: String(t['id']), title: String(t['title']), agent: agentName(t['agent']), used: Number(t['used']),
           ...(t['updated'] === null ? {} : { updated: Number(t['updated']) }),
           ...(parentId ? { parentId } : {}),
+          ...(worktreePath ? { worktreePath } : {}),
         }
       }),
     }))
@@ -117,12 +122,14 @@ export class Store {
       const existing = this.db.prepare('SELECT used FROM threads WHERE id = ?').get(thread.id)
       const used = bump || !existing ? this.next('threads') : Number(existing['used'])
       // An agent that is still opening reports no choice; keep the one already stored.
-      this.db.prepare(`INSERT INTO threads (id, workspace, title, session_id, used, agent, chosen, updated, parent_id, context) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      this.db.prepare(`INSERT INTO threads (id, workspace, title, session_id, used, agent, chosen, updated, parent_id, context, worktree_path) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET title = excluded.title, session_id = excluded.session_id, used = excluded.used,
         chosen = COALESCE(excluded.chosen, chosen), updated = COALESCE(excluded.updated, updated),
-        parent_id = excluded.parent_id, context = excluded.context`)
+        parent_id = excluded.parent_id, context = excluded.context,
+        worktree_path = COALESCE(excluded.worktree_path, worktree_path)`)
         .run(thread.id, thread.workspace, thread.title, thread.sessionId, used, thread.agent, thread.chosen ? JSON.stringify(thread.chosen) : null, bump ? Date.now() : null,
-          thread.parentId ?? null, thread.context?.length ? JSON.stringify(thread.context) : null)
+          thread.parentId ?? null, thread.context?.length ? JSON.stringify(thread.context) : null,
+          thread.worktreePath ?? null)
       this.db.prepare('DELETE FROM items WHERE thread_id = ?').run(thread.id)
       const insert = this.db.prepare('INSERT INTO items (thread_id, position, data) VALUES (?, ?, ?)')
       thread.items.forEach((item, position) => insert.run(thread.id, position, JSON.stringify(item)))
@@ -130,16 +137,18 @@ export class Store {
   }
 
   load(id: string): StoredThread | null {
-    const row = this.db.prepare('SELECT workspace, title, session_id, agent, chosen, parent_id, context FROM threads WHERE id = ?').get(id)
+    const row = this.db.prepare('SELECT workspace, title, session_id, agent, chosen, parent_id, context, worktree_path FROM threads WHERE id = ?').get(id)
     if (!row) return null
     const items = this.db.prepare('SELECT data FROM items WHERE thread_id = ? ORDER BY position').all(id)
       .map((i) => JSON.parse(String(i['data'])) as Item)
     const parentId = row['parent_id'] === null ? undefined : String(row['parent_id'])
     const context = row['context'] ? JSON.parse(String(row['context'])) as ContextSegment[] : undefined
+    const worktreePath = row['worktree_path'] === null ? undefined : String(row['worktree_path'])
     return { id, workspace: String(row['workspace']), agent: agentName(row['agent']), title: String(row['title']), sessionId: String(row['session_id']), items,
       ...(row['chosen'] ? { chosen: JSON.parse(String(row['chosen'])) as Chosen } : {}),
       ...(parentId ? { parentId } : {}),
-      ...(context?.length ? { context } : {}) }
+      ...(context?.length ? { context } : {}),
+      ...(worktreePath ? { worktreePath } : {}) }
   }
 
   private preference(key: string): string | undefined {
@@ -188,6 +197,14 @@ export class Store {
       .map((child) => this.removedTree(String(child['id'])))
       .filter((child): child is RemovedThread => child !== null)
     return { row, items, children }
+  }
+
+  /** Persists a worktree path for a thread, creating a minimal row if needed. */
+  saveWorktreePath(id: string, workspace: string, agent: AgentName, worktreePath: string): void {
+    this.db.prepare(`INSERT INTO threads (id, workspace, title, session_id, used, agent, worktree_path)
+      VALUES (?, ?, '', '', ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET worktree_path = excluded.worktree_path`)
+      .run(id, workspace, this.next('threads'), agent, worktreePath)
   }
 
   /** Returns what was removed, so that it can be put back exactly. */
