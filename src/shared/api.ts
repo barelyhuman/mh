@@ -51,4 +51,9 @@ export interface Api {
   disableExtension(name: string): Promise<void>
   callExtension(extName: string, id: string, ...args: unknown[]): Promise<unknown>
   openExtensionsFolder(): Promise<void>
+  editorRead(path: string): Promise<{ content?: string; language?: string; error?: string }>
+  editorWrite(path: string, content: string): Promise<{ ok?: boolean; error?: string }>
+  editorWatch(path: string): Promise<void>
+  onEditorChanged(listener: (path: string) => void): () => void
+  editorListFiles(folder: string): Promise<{ files: string[] }>
 }

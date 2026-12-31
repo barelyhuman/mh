@@ -1,6 +1,8 @@
 import { createRoot } from 'react-dom/client'
 import type { Api } from '../shared/api'
 import { App } from './App'
+import { EditorProvider } from './EditorContext'
+import { EditorTab, EditorTabTitle } from './EditorTab'
 import { ExtensionsProvider } from './Extensions'
 import { PlanProvider } from './PlanContext'
 import { PlanTab } from './PlanTab'
@@ -10,11 +12,18 @@ declare global { interface Window { planflow: Api } }
 
 const api = window.planflow
 createRoot(document.getElementById('root')!).render(
-  <ExtensionsProvider api={api} bundled={(app) => {
-    app.tabs.add('plan', { title: 'Plan', render: () => <PlanTab /> })
-  }}>
-    <PlanProvider>
-      <App api={api} />
-    </PlanProvider>
-  </ExtensionsProvider>,
+  <EditorProvider>
+    <ExtensionsProvider api={api} bundled={(app) => {
+      app.tabs.add('plan', { title: 'Plan', render: () => <PlanTab /> })
+      app.tabs.add('editor', {
+        title: 'Editor',
+        renderTitle: () => <EditorTabTitle />,
+        render: () => <EditorTab api={api} />,
+      })
+    }}>
+      <PlanProvider>
+        <App api={api} />
+      </PlanProvider>
+    </ExtensionsProvider>
+  </EditorProvider>,
 )
