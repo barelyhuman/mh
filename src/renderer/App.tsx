@@ -517,7 +517,10 @@ export function App({ api }: { api: Api }) {
         <header>
           {!sidebar && sidebarToggle}
           <div className="column">
-            <h1>{threadTitle(state)}</h1>
+            <h1>
+              {threadTitle(state)}
+              {saved?.branch && <span className="branch" aria-hidden>· {saved.branch.replace(/^planflow\/(.{8}).+$/, 'planflow/$1')}</span>}
+            </h1>
             {tabs.length > 0 && (
               <nav className="tab-pills" role="tablist" aria-label="Thread view">
                 <button type="button" role="tab" aria-selected={activeTab === 'chat'} onClick={() => setActiveTab('chat')}>Chat</button>

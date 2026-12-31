@@ -166,6 +166,8 @@ export interface ThreadInfo {
   updated?: number
   /** The thread this side chat was moved out of. */
   parentId?: string
+  /** The git branch backing this thread's worktree, e.g. `planflow/<uuid>`. */
+  branch?: string
 }
 
 /** The side chat open in the right pane, if any. */
