@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { LuFolderCog } from 'react-icons/lu'
 import { LuArrowRight, LuCircleAlert, LuFolder, LuFolderOpen, LuHouse, LuMessagesSquare, LuPanelLeft, LuPanelRight } from 'react-icons/lu'
 import type { Api } from '../shared/api'
 import { AGENTS, DEFAULT_AGENT, initialApp, modeKind, threadTitle, type AgentName, type AppState, type ContextSegment, type OptionKind, type ThreadInfo, type WorkspaceInfo } from '../shared/thread'
 import { find, label, type Command } from './commands'
+import { useExtensions } from './Extensions'
 import { Composer } from './Composer'
 import { Confirm, type Question } from './Confirm'
 import { ModelPicker } from './ModelPicker'
@@ -54,6 +56,7 @@ export function App({ api }: { api: Api }) {
   const [question, setQuestion] = useState<Question | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [sideProblem, setSideProblem] = useState<string | null>(null)
+  const { commands: extCommands, crashed, safeMode, disableExtension } = useExtensions()
   // One draft per thread, so switching never sends text to the wrong one.
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [picked, setPicked] = useState<Picked | null>(null)
@@ -309,6 +312,8 @@ export function App({ api }: { api: Api }) {
     },
     { id: 'composer', title: 'Focus prompt', key: 'mod+l', run: () => composer.current?.focus() },
     { id: 'agents.restart', title: 'Restart background agents', run: restartAgents },
+    { id: 'extensions.folder', title: 'Open extensions folder', icon: LuFolderCog, run: () => void api.openExtensionsFolder() },
+    ...extCommands,
     { id: 'stop', title: 'Stop the agent', key: 'escape', enabled: () => running, run: () => void api.stop() },
     { id: 'sidechat.stop', title: 'Stop the side chat agent', key: 'escape', enabled: () => sideRunning && !running, run: () => void api.sideStop() },
     // Only from within the card, so that it cannot be a habit typed into the prompt. Never "always".
@@ -327,7 +332,7 @@ export function App({ api }: { api: Api }) {
     })),
     ...(state.settings.thinking?.choices ?? []).map((c) => ({ id: `thinking.${c.value}`, title: `Thinking: ${c.name}`, run: () => choose('thinking', c.value) })),
   ], [api, running, sideRunning, saved, workspace, state.modes, state.settings.thinking, choose, permission, sidePermission, askRemoveThread, askRemoveWorkspace, toggleSidebar, toggleInfo,
-    app.deleted, restartAgents, picked, moveSelection, sideChat, closeSide])
+    app.deleted, restartAgents, picked, moveSelection, sideChat, closeSide, extCommands])
 
   // An open overlay owns the keyboard and the menus, apart from what toggles it.
   const blocked = useCallback((id: string) => question !== null || (overlay !== null && id !== overlay), [overlay, question])
@@ -440,6 +445,19 @@ export function App({ api }: { api: Api }) {
             <LuPanelRight aria-hidden />
           </button>
         </header>
+        {safeMode && (
+          <div className="column">
+            <div className="undo"><span>Safe mode — extensions disabled</span></div>
+          </div>
+        )}
+        {crashed.map((ext) => (
+          <div key={ext.name} className="column">
+            <div className="undo">
+              <span>Extension "{ext.name}" crashed: {ext.error}</span>
+              <button type="button" onClick={() => disableExtension(ext.name)}>Disable</button>
+            </div>
+          </div>
+        ))}
         <Thread
           key={active} state={state} agent={app.agent} main
           onChooseModel={() => setOverlay('models')} onRetry={(text) => { setProblem(null); void api.prompt(text) }}

@@ -44,6 +44,10 @@ function setup(state: ThreadState, more?: Partial<AppState>) {
     restartAgents: vi.fn(async () => {}), prompt: vi.fn(async () => {}), sideChat: vi.fn(async () => {}), stop: vi.fn(async () => {}), answer: vi.fn(async () => {}), setMode: vi.fn(async () => {}), setOption: vi.fn(async (_kind, value) => (value === 'acme/broken' ? 'Could not switch: no key' : null)),
     sidePrompt: vi.fn(async () => {}), sideStop: vi.fn(async () => {}), sideAnswer: vi.fn(async () => {}), sideSetMode: vi.fn(async () => {}),
     sideSetOption: vi.fn(async (_kind, value) => (value === 'acme/broken' || value === 'cloud/broken' ? 'Could not switch: no key' : null)), closeSideChat: vi.fn(async () => {}),
+    getExtensions: vi.fn(async () => ({ statuses: [], safe: false })),
+    onExtensionsChange: vi.fn(() => () => {}), onExtensionReload: vi.fn(() => () => {}),
+    disableExtension: vi.fn(async () => {}), callExtension: vi.fn(async () => {}),
+    openExtensionsFolder: vi.fn(async () => {}),
   }
   render(<App api={api} />)
   return { api, push: (s: ThreadState, extra?: Partial<AppState>) => act(() => push(wrap(s, extra ?? more))), menu: (id: string, byKey = false) => act(() => choose(id, byKey)) }

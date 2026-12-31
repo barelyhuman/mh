@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import type { Api } from '../shared/api'
+import type { Api, ExtInfo, ExtListResult } from '../shared/api'
 import type { AppState } from '../shared/thread'
 
 const api: Api = {
@@ -35,6 +35,23 @@ const api: Api = {
   sideSetMode: (mode) => ipcRenderer.invoke('sidechat:mode', mode),
   sideSetOption: (kind, value) => ipcRenderer.invoke('sidechat:option', kind, value),
   closeSideChat: () => ipcRenderer.invoke('sidechat:close'),
+  getExtensions: () => ipcRenderer.invoke('extensions:list') as Promise<ExtListResult>,
+  onExtensionsChange: (listener) => {
+    const handle = (_event: IpcRendererEvent, statuses: ExtInfo[]): void => listener(statuses)
+    ipcRenderer.on('extensions:changed', handle)
+    return () => ipcRenderer.removeListener('extensions:changed', handle)
+  },
+  onExtensionReload: (listener) => {
+    const handle = (_event: IpcRendererEvent, name: string): void => listener(name)
+    ipcRenderer.on('extension:reload', handle)
+    return () => ipcRenderer.removeListener('extension:reload', handle)
+  },
+  disableExtension: (name) => ipcRenderer.invoke('extension:disable', name),
+  callExtension: (extName, id, ...args) => ipcRenderer.invoke('ext:call', extName, id, ...args),
+  openExtensionsFolder: () => ipcRenderer.invoke('extensions:open-folder'),
 }
 
 contextBridge.exposeInMainWorld('planflow', api)
+
+// Register this window to receive extension broadcasts.
+ipcRenderer.send('extensions:register-window')
