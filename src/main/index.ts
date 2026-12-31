@@ -1,8 +1,9 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, screen, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, protocol, screen, shell } from 'electron'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Client } from './client'
+import { loadExtensions } from './extensions'
 import { daemonId, spawnDaemon } from './launch'
 import { enabled, menuTemplate } from './menu'
 import { socketPath } from './protocol'
@@ -11,9 +12,15 @@ import { initialApp, type AppState } from '../shared/thread'
 
 if (process.env['PLANFLOW_USER_DATA']) app.setPath('userData', process.env['PLANFLOW_USER_DATA'])
 
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'planflow-ext', privileges: { secure: true, standard: true, supportFetchAPI: true } },
+])
+
 let window: BrowserWindow | null = null
 
 const root = process.env['PLANFLOW_HOME'] || join(homedir(), '.planflow')
+const safeMode = process.argv.includes('--safe-mode')
+loadExtensions(ipcMain, root, safeMode)
 
 function publish(state: AppState): void {
   if (window && !window.isDestroyed()) window.webContents.send('state', state)

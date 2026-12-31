@@ -1,5 +1,18 @@
 import type { AgentName, AppState, ContextSegment, OptionKind } from './thread'
 
+export interface ExtInfo {
+  name: string
+  folder: string
+  disabled: boolean
+  error?: string
+  uiEntry?: string
+}
+
+export interface ExtListResult {
+  statuses: ExtInfo[]
+  safe: boolean
+}
+
 export interface Api {
   getState(): Promise<AppState>
   onState(listener: (state: AppState) => void): () => void
@@ -32,4 +45,10 @@ export interface Api {
   sideSetMode(mode: string): Promise<void>
   sideSetOption(kind: OptionKind, value: string): Promise<string | null>
   closeSideChat(): Promise<void>
+  getExtensions(): Promise<ExtListResult>
+  onExtensionsChange(listener: (statuses: ExtInfo[]) => void): () => void
+  onExtensionReload(listener: (name: string) => void): () => void
+  disableExtension(name: string): Promise<void>
+  callExtension(extName: string, id: string, ...args: unknown[]): Promise<unknown>
+  openExtensionsFolder(): Promise<void>
 }
