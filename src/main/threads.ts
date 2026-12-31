@@ -6,8 +6,9 @@ import { DEFAULT_AGENT, initialState, sideChatContext, sideChatTitle, threadTitl
 import type { AgentCommands } from './agent'
 import { Session } from './session'
 import type { RemovedThread, Store } from './store'
+import { createWorktree, isGitRepo, removeWorktree } from './worktrees'
 
-interface Live { session: Session; workspace: string; agent: AgentName; status: ThreadState['status']; queued?: string | null; born: number; settings?: ThreadState['settings']; parentId?: string; context?: ContextSegment[]; parentTitle?: string }
+interface Live { session: Session; workspace: string; agent: AgentName; status: ThreadState['status']; queued?: string | null; born: number; settings?: ThreadState['settings']; parentId?: string; context?: ContextSegment[]; parentTitle?: string; worktreePath?: string }
 
 /** An agent opened ahead of time, so that the next new thread does not wait. */
 interface Spare { session: Session; workspace: string; born: number }
@@ -34,8 +35,11 @@ export class Threads {
   private readonly spareAge: number
   readonly home: string
 
+  private readonly worktreesDir: string
+
   constructor(private store: Store, private commands: AgentCommands, root: string, private onChange: () => void, private options: ThreadOptions = {}) {
     this.home = join(root, 'workspace')
+    this.worktreesDir = join(root, 'worktrees')
     mkdirSync(this.home, { recursive: true })
     this.spareAge = options.spareAge ?? 30 * 60_000
     if (options.spares) {
@@ -100,8 +104,15 @@ export class Threads {
       label: tilde(path),
       home: path === this.home,
       threads: (stored.find((w) => w.path === path)?.threads ?? []).map((thread) => {
-        const state = this.live.get(thread.id)?.session.state
-        return { ...thread, running: state !== undefined && working(state), waiting: (state?.permissions.length ?? 0) > 0 }
+        const liveEntry = this.live.get(thread.id)
+        const state = liveEntry?.session.state
+        const worktreePath = liveEntry?.worktreePath ?? thread.worktreePath
+        return {
+          ...thread,
+          running: state !== undefined && working(state),
+          waiting: (state?.permissions.length ?? 0) > 0,
+          ...(worktreePath ? { branch: `planflow/${thread.id}` } : {}),
+        }
       }),
     }))
     const agent = this.current?.agent ?? DEFAULT_AGENT
@@ -196,9 +207,11 @@ export class Threads {
     this.drop(id)
     this.store.useWorkspace(stored.workspace)
     const entry = this.add(id, stored.workspace, stored.agent)
+    if (stored.worktreePath) entry.worktreePath = stored.worktreePath
     this.activate(id)
     // A thread keeps its own model, whatever was picked elsewhere since.
-    await entry.session.open(stored.workspace, { items: stored.items, sessionId: stored.sessionId }, stored.chosen, this.store.offered(stored.agent))
+    const folder = stored.worktreePath ?? stored.workspace
+    await entry.session.open(folder, { items: stored.items, sessionId: stored.sessionId }, stored.chosen, this.store.offered(stored.agent))
   }
 
   /** Opens a saved side chat in the right pane, keeping its parent as the active thread. */
@@ -303,6 +316,12 @@ export class Threads {
       for (const [child, live] of this.live) if (live.parentId && subtree.has(live.parentId)) subtree.add(child)
       if (subtree.size === before) break
     }
+    // Collect worktree paths before entries are dropped from live and store.
+    const worktreePaths: string[] = []
+    for (const gone of subtree) {
+      const wtPath = this.live.get(gone)?.worktreePath ?? this.store.load(gone)?.worktreePath
+      if (wtPath) worktreePaths.push(wtPath)
+    }
     // A running turn is only saved at its ends; keep what there is, in case of an undo.
     for (const gone of subtree) {
       const entry = this.live.get(gone)
@@ -314,6 +333,7 @@ export class Threads {
     if (this.sideId && gone.includes(this.sideId)) this.sideId = null
     if (thread) this.removed = { title: String(thread.row['title']), thread }
     const wasActive = gone.includes(this.activeId ?? '')
+    for (const wtPath of worktreePaths) void removeWorktree(wtPath)
     if (wasActive) {
       this.activeId = null
       await this.showLatest(workspace ?? this.home)
@@ -382,7 +402,24 @@ export class Threads {
     const entry = this.add(id, workspace, agent, spare)
     this.activate(id)
     const choice = this.store.lastChoice(agent)
-    if (!spare) return entry.session.open(workspace, undefined, choice, this.store.offered(agent))
+    // Create a git worktree for this thread if the workspace is a git repo.
+    // Side chats share the parent's workspace and do not get their own worktree.
+    let folder = workspace
+    if (!entry.parentId && isGitRepo(workspace)) {
+      try {
+        const wtPath = await createWorktree(this.worktreesDir, workspace, id)
+        entry.worktreePath = wtPath
+        this.store.saveWorktreePath(id, workspace, agent, wtPath)
+        folder = wtPath
+      } catch {
+        // Not a git repo or worktree creation failed — use the workspace directly.
+      }
+    }
+    if (!spare) return entry.session.open(folder, undefined, choice, this.store.offered(agent))
+    // A spare was opened with the workspace folder; re-open it in the worktree if one was created.
+    if (entry.worktreePath) {
+      return entry.session.open(folder, undefined, choice, this.store.offered(agent))
+    }
     // Opened before the last pick, perhaps.
     this.changed(id, spare.session, spare.session.state)
     for (const kind of ['model', 'thinking'] as const) {
@@ -530,6 +567,7 @@ export class Threads {
     this.store.save({
       id, workspace: entry.workspace, agent: entry.agent, title, sessionId: entry.session.sessionId, items, chosen,
       ...(entry.parentId ? { parentId: entry.parentId, context } : {}),
+      ...(entry.worktreePath ? { worktreePath: entry.worktreePath } : {}),
     }, bump)
   }
 }
