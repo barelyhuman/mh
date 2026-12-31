@@ -174,6 +174,35 @@ header button { -webkit-app-region: no-drag; white-space: nowrap; }
 .plan-comment:focus { border-color: var(--strong); outline: none; }
 .plan-actions { display: flex; gap: 8px; padding-top: 12px; }
 
+/* Review tab */
+.review-tab { overflow: hidden; display: flex; flex-direction: column; }
+.review-tab-body { flex: 1 1 0; min-height: 0; display: flex; overflow: hidden; }
+.review-files { width: 184px; flex: none; overflow: auto; border-right: 1px solid var(--line); }
+.review-dir { display: flex; align-items: center; gap: 4px; height: 24px; cursor: pointer; font-size: 12px; color: var(--grey); }
+.review-dir:hover { background: var(--hover); color: var(--text); }
+.review-dir-arrow { flex: none; width: 12px; font-size: 10px; }
+.review-dir-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.review-file { display: flex; align-items: center; height: 24px; cursor: pointer; font-size: 12px; gap: 4px; }
+.review-file:hover { background: var(--hover); }
+.review-file-selected { background: var(--select); }
+.review-file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.review-file-status { flex: none; font-size: 11px; font-variant-numeric: tabular-nums; padding-right: 8px; }
+.review-status-M { color: var(--attn); }
+.review-status-A { color: var(--plus); }
+.review-status-D { color: var(--minus); }
+.review-diff-wrap { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+.review-diff-header { flex: none; display: flex; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--grey); }
+.review-diff-header span { flex: 1; padding: 3px 10px; }
+.review-diff-header span + span { border-left: 1px solid var(--line); }
+.review-diff-editor { flex: 1 1 0; min-height: 0; }
+.review-diff-footer { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 0; padding: 3px 8px; border-top: 1px solid var(--line); background: var(--card); }
+.review-mode-btn { background: transparent; border: none; font-size: 11px; color: var(--grey); min-height: 20px; padding: 0 4px; border-radius: 4px; }
+.review-mode-btn:hover { color: var(--text); background: var(--hover); }
+.review-mode-active { color: var(--text); }
+.review-mode-sep { font-size: 11px; color: var(--grey); padding: 0 1px; }
+.review-hints { flex: none; padding: 2px 10px; font-size: 11px; color: var(--grey); background: var(--card); border-top: 1px solid var(--line); }
+.review-empty { flex: 1; display: flex; align-items: center; justify-content: center; color: var(--grey); font-size: 13px; }
+
 /* The composer: a pill for a follow-up, a card for anything longer. */
 .composer { flex: none; display: flex; flex-direction: column; padding-bottom: 16px; }
 /* Beside a waiting card, a long draft gives up height so the card keeps its buttons. */

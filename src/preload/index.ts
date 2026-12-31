@@ -58,6 +58,7 @@ const api: Api = {
     return () => ipcRenderer.removeListener('editor:changed', handle)
   },
   editorListFiles: (folder) => ipcRenderer.invoke('editor:listFiles', folder),
+  reviewDiff: (folder) => ipcRenderer.invoke('review:diff', folder),
 }
 
 contextBridge.exposeInMainWorld('planflow', api)

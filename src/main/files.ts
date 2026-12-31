@@ -1,7 +1,8 @@
 import { exec } from 'node:child_process'
-import { extname } from 'node:path'
+import { extname, join } from 'node:path'
 import { readFile, watch, writeFile } from 'node:fs'
 import type { BrowserWindow, IpcMain } from 'electron'
+import type { DiffFile } from '../shared/api'
 
 const LANGUAGE_MAP: Record<string, string> = {
   ts: 'typescript', tsx: 'typescript',
@@ -58,6 +59,42 @@ export function registerFileHandlers(ipcMain: IpcMain, getWindow: () => BrowserW
     } catch {
       // File not found — nothing to watch
     }
+  })
+
+  ipcMain.handle('review:diff', async (_event, folder: unknown): Promise<DiffFile[]> => {
+    if (typeof folder !== 'string') return []
+    return new Promise<DiffFile[]>((resolve) => {
+      exec('git diff HEAD --name-status', { cwd: folder }, (err, stdout) => {
+        if (err) { resolve([]); return }
+        const lines = stdout.trim().split('\n').filter(Boolean)
+        const entries: Array<{ status: string; path: string }> = []
+        for (const line of lines) {
+          const parts = line.split('\t')
+          const status = parts[0]?.trim() ?? ''
+          const filePath = parts[1]?.trim() ?? ''
+          if (status && filePath && /^[MAD]$/.test(status)) entries.push({ status, path: filePath })
+        }
+        if (entries.length === 0) { resolve([]); return }
+        const promises = entries.map(({ status, path: filePath }) => {
+          const beforeProm = new Promise<string>((res) => {
+            if (status === 'A') { res(''); return }
+            exec(`git show HEAD:${filePath}`, { cwd: folder, maxBuffer: 2 * 1024 * 1024 }, (e, out) => res(e ? '' : out))
+          })
+          const afterProm = new Promise<string>((res) => {
+            if (status === 'D') { res(''); return }
+            readFile(join(folder, filePath), 'utf8', (e, content) => res(e ? '' : content))
+          })
+          return Promise.all([beforeProm, afterProm]).then(([before, after]): DiffFile => ({
+            path: filePath,
+            status,
+            before,
+            after,
+            language: languageFor(filePath),
+          }))
+        })
+        Promise.all(promises).then(resolve).catch(() => resolve([]))
+      })
+    })
   })
 
   ipcMain.handle('editor:listFiles', async (_event, folder: unknown) => {
