@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { LuFolderCog } from 'react-icons/lu'
-import { LuArrowRight, LuCircleAlert, LuFolder, LuFolderOpen, LuHouse, LuMessagesSquare, LuPanelLeft, LuPanelRight } from 'react-icons/lu'
+import { LuArrowRight, LuCircleAlert, LuFile, LuFolder, LuFolderOpen, LuHouse, LuMessagesSquare, LuPanelLeft, LuPanelRight } from 'react-icons/lu'
 import type { Api } from '../shared/api'
 import { AGENTS, DEFAULT_AGENT, initialApp, modeKind, threadTitle, type AgentName, type AppState, type ContextSegment, type OptionKind, type ThreadInfo, type WorkspaceInfo } from '../shared/thread'
 import { find, label, type Command } from './commands'
+import { useEditor } from './EditorContext'
 import { useExtensions } from './Extensions'
 import { parsePlanSteps, usePlan } from './PlanContext'
 import { Composer } from './Composer'
@@ -34,7 +35,7 @@ interface Picked {
   above: boolean
 }
 
-type Overlay = 'palette' | 'workspaces' | 'models' | 'side-models'
+type Overlay = 'palette' | 'workspaces' | 'models' | 'side-models' | 'editor-open'
 
 export function App({ api }: { api: Api }) {
   const [app, setApp] = useState<AppState>(initialApp)
@@ -59,6 +60,8 @@ export function App({ api }: { api: Api }) {
   const [sideProblem, setSideProblem] = useState<string | null>(null)
   const { commands: extCommands, tabs, beforeSend: beforeSendHooks, crashed, safeMode, disableExtension } = useExtensions()
   const plan = usePlan()
+  const { openEditorFile } = useEditor()
+  const [editorFiles, setEditorFiles] = useState<string[]>([])
   const [activeTabPerThread, setActiveTabPerThread] = useState<Record<string, string>>({})
   // One draft per thread, so switching never sends text to the wrong one.
   const [drafts, setDrafts] = useState<Record<string, string>>({})
@@ -340,6 +343,18 @@ export function App({ api }: { api: Api }) {
     { id: 'composer', title: 'Focus prompt', key: 'mod+l', run: () => composer.current?.focus() },
     { id: 'agents.restart', title: 'Restart background agents', run: restartAgents },
     { id: 'extensions.folder', title: 'Open extensions folder', icon: LuFolderCog, run: () => void api.openExtensionsFolder() },
+    {
+      id: 'editor.open', title: 'Open file…', key: 'mod+p', icon: LuFile,
+      enabled: () => state.folder !== null,
+      run: () => {
+        const folder = state.folder
+        if (!folder) return
+        setEditorFiles([])
+        setOverlay('editor-open')
+        void api.editorListFiles(folder).then(({ files }) => setEditorFiles(files))
+      },
+    },
+
     ...extCommands,
     { id: 'stop', title: 'Stop the agent', key: 'escape', enabled: () => running, run: () => void api.stop() },
     { id: 'sidechat.stop', title: 'Stop the side chat agent', key: 'escape', enabled: () => sideRunning && !running, run: () => void api.sideStop() },
@@ -358,8 +373,23 @@ export function App({ api }: { api: Api }) {
       id: `mode.${mode.id}`, title: modeKind(state.modes) === 'Mode' ? `Mode: ${mode.name}` : mode.name, run: () => void api.setMode(mode.id),
     })),
     ...(state.settings.thinking?.choices ?? []).map((c) => ({ id: `thinking.${c.value}`, title: `Thinking: ${c.name}`, run: () => choose('thinking', c.value) })),
-  ], [api, running, sideRunning, saved, workspace, state.modes, state.settings.thinking, choose, permission, sidePermission, askRemoveThread, askRemoveWorkspace, toggleSidebar, toggleInfo,
+  ], [api, running, sideRunning, saved, workspace, state.folder, state.modes, state.settings.thinking, choose, permission, sidePermission, askRemoveThread, askRemoveWorkspace, toggleSidebar, toggleInfo,
     app.deleted, restartAgents, picked, moveSelection, sideChat, closeSide, extCommands])
+
+  const editorFileCommands = useMemo<Command[]>(() => {
+    const folder = state.folder
+    return editorFiles.map((f) => ({
+      id: `editor:${f}`,
+      title: f.split('/').pop() ?? f,
+      hint: f,
+      icon: LuFile,
+      run: () => {
+        if (!folder) return
+        openEditorFile((folder.endsWith('/') ? folder : folder + '/') + f)
+        setActiveTabPerThread((prev) => ({ ...prev, [active]: 'editor' }))
+      },
+    }))
+  }, [editorFiles, state.folder, openEditorFile, active])
 
   // An open overlay owns the keyboard and the menus, apart from what toggles it.
   const blocked = useCallback((id: string) => question !== null || (overlay !== null && id !== overlay), [overlay, question])
@@ -464,7 +494,7 @@ export function App({ api }: { api: Api }) {
                 <button type="button" role="tab" aria-selected={activeTab === 'chat'} onClick={() => setActiveTab('chat')}>Chat</button>
                 {tabs.map((tab) => (
                   <button type="button" key={tab.id} role="tab" aria-selected={activeTab === tab.id} onClick={() => setActiveTab(tab.id)}>
-                    {tab.title}
+                    {tab.renderTitle ? tab.renderTitle() : tab.title}
                   </button>
                 ))}
               </nav>
@@ -592,6 +622,12 @@ export function App({ api }: { api: Api }) {
       )}
       <p className="sr" aria-live="polite">{news}</p>
       {overlay === 'palette' && <Palette commands={commands.filter((c) => c.id !== 'palette')} onClose={() => setOverlay(null)} />}
+      {overlay === 'editor-open' && (
+        <Palette
+          commands={editorFileCommands} label="Open file" placeholder="Search files…"
+          onClose={() => setOverlay(null)}
+        />
+      )}
       {question && <Confirm question={question} onClose={() => setQuestion(null)} />}
     </div>
   )

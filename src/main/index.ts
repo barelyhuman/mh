@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Client } from './client'
 import { loadExtensions } from './extensions'
+import { registerFileHandlers } from './files'
 import { daemonId, spawnDaemon } from './launch'
 import { enabled, menuTemplate } from './menu'
 import { socketPath } from './protocol'
@@ -21,6 +22,7 @@ let window: BrowserWindow | null = null
 const root = process.env['PLANFLOW_HOME'] || join(homedir(), '.planflow')
 const safeMode = process.argv.includes('--safe-mode')
 loadExtensions(ipcMain, root, safeMode)
+registerFileHandlers(ipcMain, () => window)
 
 function publish(state: AppState): void {
   if (window && !window.isDestroyed()) window.webContents.send('state', state)

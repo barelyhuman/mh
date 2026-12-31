@@ -49,6 +49,15 @@ const api: Api = {
   disableExtension: (name) => ipcRenderer.invoke('extension:disable', name),
   callExtension: (extName, id, ...args) => ipcRenderer.invoke('ext:call', extName, id, ...args),
   openExtensionsFolder: () => ipcRenderer.invoke('extensions:open-folder'),
+  editorRead: (path) => ipcRenderer.invoke('editor:read', path),
+  editorWrite: (path, content) => ipcRenderer.invoke('editor:write', path, content),
+  editorWatch: (path) => ipcRenderer.invoke('editor:watch', path),
+  onEditorChanged: (listener) => {
+    const handle = (_event: IpcRendererEvent, path: string): void => listener(path)
+    ipcRenderer.on('editor:changed', handle)
+    return () => ipcRenderer.removeListener('editor:changed', handle)
+  },
+  editorListFiles: (folder) => ipcRenderer.invoke('editor:listFiles', folder),
 }
 
 contextBridge.exposeInMainWorld('planflow', api)
