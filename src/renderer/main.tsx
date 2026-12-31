@@ -6,6 +6,8 @@ import { EditorTab, EditorTabTitle } from './EditorTab'
 import { ExtensionsProvider } from './Extensions'
 import { PlanProvider } from './PlanContext'
 import { PlanTab } from './PlanTab'
+import { ReviewProvider } from './ReviewContext'
+import { ReviewTab } from './ReviewTab'
 import './styles.css'
 
 declare global { interface Window { planflow: Api } }
@@ -20,9 +22,12 @@ createRoot(document.getElementById('root')!).render(
         renderTitle: () => <EditorTabTitle />,
         render: () => <EditorTab api={api} />,
       })
+      app.tabs.add('review', { title: 'Review', render: () => <ReviewTab /> })
     }}>
       <PlanProvider>
-        <App api={api} />
+        <ReviewProvider>
+          <App api={api} />
+        </ReviewProvider>
       </PlanProvider>
     </ExtensionsProvider>
   </EditorProvider>,
