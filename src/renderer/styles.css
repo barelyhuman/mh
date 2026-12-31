@@ -69,6 +69,12 @@ header .column { padding-right: max(16px, calc(48px - max(0px, (100cqw - 712px) 
 header h1 { flex: 1; min-width: 0; font-size: 13px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 header button { -webkit-app-region: no-drag; white-space: nowrap; }
 
+/* Tab pills in the header row. */
+.tab-pills { display: flex; gap: 2px; flex: none; }
+.tab-pills [role='tab'] { padding: 0 8px; min-height: 22px; height: 22px; font-size: 12px; border-radius: 11px; background: transparent; border-color: transparent; color: var(--grey); -webkit-app-region: no-drag; }
+.tab-pills [role='tab']:hover { background: var(--hover); color: var(--text); }
+.tab-pills [role='tab'][aria-selected='true'] { background: var(--select); color: var(--text); }
+
 /* The conversation */
 .thread { flex: 1 1 0; min-height: 0; overflow: auto; }
 .thread .column { display: flex; flex-direction: column; gap: 16px; padding-top: 24px; padding-bottom: 16px; min-height: 100%; }
@@ -148,6 +154,20 @@ header button { -webkit-app-region: no-drag; white-space: nowrap; }
 .failure > p { color: var(--grey); }
 .raw { overflow-wrap: anywhere; }
 .choices { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+
+/* Plan tab */
+.tab-view { flex: 1 1 0; min-height: 0; overflow: auto; }
+.plan-tab { min-height: 100%; }
+.plan-tab .column { padding-top: 16px; padding-bottom: 16px; }
+.plan-steps { list-style: none; padding: 0; display: flex; flex-direction: column; }
+.plan-row { display: flex; align-items: center; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--line); }
+.plan-num { flex: none; color: var(--grey); font-variant-numeric: tabular-nums; min-width: 20px; }
+.plan-step { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+/* Comment field: invisible until the row is hovered or focused; uses pointer-events so tab-focus reaches it. */
+.plan-comment { flex: none; width: 160px; visibility: hidden; pointer-events: none; font: inherit; font-size: 12px; padding: 1px 8px; background: var(--card); border: 1px solid var(--line); border-radius: 6px; color: inherit; }
+.plan-row:hover .plan-comment, .plan-row:focus-within .plan-comment { visibility: visible; pointer-events: auto; }
+.plan-comment:focus { border-color: var(--strong); outline: none; }
+.plan-actions { display: flex; gap: 8px; padding-top: 12px; }
 
 /* The composer: a pill for a follow-up, a card for anything longer. */
 .composer { flex: none; display: flex; flex-direction: column; padding-bottom: 16px; }

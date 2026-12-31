@@ -5,6 +5,7 @@ import type { Api } from '../shared/api'
 import { AGENTS, DEFAULT_AGENT, initialApp, modeKind, threadTitle, type AgentName, type AppState, type ContextSegment, type OptionKind, type ThreadInfo, type WorkspaceInfo } from '../shared/thread'
 import { find, label, type Command } from './commands'
 import { useExtensions } from './Extensions'
+import { parsePlanSteps, usePlan } from './PlanContext'
 import { Composer } from './Composer'
 import { Confirm, type Question } from './Confirm'
 import { ModelPicker } from './ModelPicker'
@@ -56,7 +57,9 @@ export function App({ api }: { api: Api }) {
   const [question, setQuestion] = useState<Question | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [sideProblem, setSideProblem] = useState<string | null>(null)
-  const { commands: extCommands, crashed, safeMode, disableExtension } = useExtensions()
+  const { commands: extCommands, tabs, beforeSend: beforeSendHooks, crashed, safeMode, disableExtension } = useExtensions()
+  const plan = usePlan()
+  const [activeTabPerThread, setActiveTabPerThread] = useState<Record<string, string>>({})
   // One draft per thread, so switching never sends text to the wrong one.
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [picked, setPicked] = useState<Picked | null>(null)
@@ -83,6 +86,15 @@ export function App({ api }: { api: Api }) {
 
   const state = app.thread
   const active = app.activeId ?? ''
+  const activeTab = activeTabPerThread[active] ?? 'chat'
+  const setActiveTab = (tabId: string): void => setActiveTabPerThread((prev) => ({ ...prev, [active]: tabId }))
+  // Keep promptFn pointing at the latest send fn without causing extra renders.
+  plan.promptFn.current = (text: string, switchToChat?: boolean) => {
+    setOffer(null)
+    setProblem(null)
+    if (switchToChat) setActiveTab('chat')
+    void api.prompt(text)
+  }
   const sideChat = app.sideChat ?? null
   const sideKey = sideChat ? `side:${sideChat.id}` : ''
   const draft = drafts[active] ?? ''
@@ -192,6 +204,21 @@ export function App({ api }: { api: Api }) {
       setNews(sideChat.thread.items.at(-1)?.kind === 'notice' ? 'The turn ended early. See the last message.' : `${AGENTS[sideChat.agent]} finished.`)
     } else setNews('')
   }, [sideChat, sidePermission, sideChat?.thread.status, sideChat?.thread.items])
+
+  // Activate the saved plan for the new thread when switching.
+  useEffect(() => { plan.activateThread(active) }, [active, plan.activateThread])
+
+  // Auto-detect a plan when a turn ends and the last agent reply has a numbered list.
+  const planSetPlan = plan.setPlan
+  useEffect(() => {
+    if (state.status !== 'ready') return
+    const lastAgent = [...state.items].reverse().find((i) => i.kind === 'agent')
+    if (!lastAgent) return
+    const steps = parsePlanSteps(lastAgent.text)
+    if (!steps) return
+    planSetPlan(active, steps)
+    setActiveTabPerThread((prev) => ({ ...prev, [active]: 'plan' }))
+  }, [state.status, state.items, active, planSetPlan])
 
   // Undo is offered for a while, and only until you move on. The menu keeps it.
   useEffect(() => {
@@ -377,15 +404,17 @@ export function App({ api }: { api: Api }) {
   const send = (): void => {
     if (!draft.trim()) return
     setOffer(null)
+    const text = beforeSendHooks.reduce((acc, fn) => fn(acc), draft)
     setDraft('')
     setProblem(null)
-    void api.prompt(draft)
+    void api.prompt(text)
   }
   const sendSide = (): void => {
     if (!sideChat || !sideDraft.trim()) return
+    const text = beforeSendHooks.reduce((acc, fn) => fn(acc), sideDraft)
     setSideDraft('')
     setSideProblem(null)
-    void api.sidePrompt(sideDraft)
+    void api.sidePrompt(text)
   }
 
   const choices: Command[] = app.workspaces.map((w) => ({
@@ -430,6 +459,16 @@ export function App({ api }: { api: Api }) {
           {!sidebar && sidebarToggle}
           <div className="column">
             <h1>{threadTitle(state)}</h1>
+            {tabs.length > 0 && (
+              <nav className="tab-pills" role="tablist" aria-label="Thread view">
+                <button type="button" role="tab" aria-selected={activeTab === 'chat'} onClick={() => setActiveTab('chat')}>Chat</button>
+                {tabs.map((tab) => (
+                  <button type="button" key={tab.id} role="tab" aria-selected={activeTab === tab.id} onClick={() => setActiveTab(tab.id)}>
+                    {tab.title}
+                  </button>
+                ))}
+              </nav>
+            )}
             {waiting.length > 0 && (
               <button className="attention" onClick={() => void api.openThread(waiting[0]!.id)}>
                 <LuCircleAlert className="attn" aria-hidden />
@@ -458,10 +497,14 @@ export function App({ api }: { api: Api }) {
             </div>
           </div>
         ))}
-        <Thread
-          key={active} state={state} agent={app.agent} main
-          onChooseModel={() => setOverlay('models')} onRetry={(text) => { setProblem(null); void api.prompt(text) }}
-        />
+        {activeTab === 'chat' || tabs.length === 0 ? (
+          <Thread
+            key={active} state={state} agent={app.agent} main
+            onChooseModel={() => setOverlay('models')} onRetry={(text) => { setProblem(null); void api.prompt(text) }}
+          />
+        ) : (
+          tabs.find((t) => t.id === activeTab)?.render() ?? null
+        )}
         {state.status === 'error' && (
           <div className="column retry"><button onClick={() => void (saved ? api.openThread(saved.id) : api.newThread(app.agent))}>Restart the agent</button></div>
         )}
