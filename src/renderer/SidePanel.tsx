@@ -20,7 +20,7 @@ interface Props {
   onClose: () => void
   onRestart: () => void
   problem?: string | null
-  inputRef: RefObject<HTMLTextAreaElement | null>
+  inputRef: RefObject<HTMLDivElement | null>
   children?: ReactNode
 }
 

@@ -115,4 +115,18 @@ export function registerFileHandlers(ipcMain: IpcMain, getWindow: () => BrowserW
       })
     })
   })
+
+  ipcMain.handle('branch:info', async (_event, folder: unknown): Promise<{ branch: string; ahead: number; behind: number }> => {
+    if (typeof folder !== 'string') return { branch: '', ahead: 0, behind: 0 }
+    const run = (cmd: string): Promise<string> =>
+      new Promise((resolve) => exec(cmd, { cwd: folder }, (err, out) => resolve(err ? '' : out.trim())))
+    const branch = await run('git rev-parse --abbrev-ref HEAD')
+    const aheadStr = await run('git rev-list --count @{u}..HEAD')
+    const behindStr = await run('git rev-list --count HEAD..@{u}')
+    return {
+      branch: branch || 'HEAD',
+      ahead: parseInt(aheadStr, 10) || 0,
+      behind: parseInt(behindStr, 10) || 0,
+    }
+  })
 }

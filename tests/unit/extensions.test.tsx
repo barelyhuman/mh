@@ -7,11 +7,12 @@ import { ExtensionsProvider, useExtensions } from '../../src/renderer/Extensions
 import type { Api, ExtInfo, ExtListResult } from '../../src/shared/api'
 
 function Consumer(): ReactNode {
-  const { commands, rowActions, crashed, safeMode } = useExtensions()
+  const { commands, rowActions, infoSections, crashed, safeMode } = useExtensions()
   return (
     <div>
       <span data-testid="commands">{commands.map((c) => c.id).join(',')}</span>
       <span data-testid="rowactions">{[...rowActions.keys()].join(',')}</span>
+      <span data-testid="infosections">{infoSections.map((s) => s.id).join(',')}</span>
       <span data-testid="safemode">{safeMode ? 'safe' : 'normal'}</span>
       {crashed.map((c) => (
         <div key={c.name} data-testid={`crash-${c.name}`}>{c.error}</div>
@@ -192,6 +193,19 @@ describe('ExtensionsProvider', () => {
     const cmds = screen.getByTestId('commands').textContent
     expect(cmds).toContain('ext:ext1:hello')
     expect(cmds).toContain('ext:ext2:hello')
+  })
+
+  it('registers bundled info sections via app.info.add', async () => {
+    const api = minApi({ statuses: [], safe: false })
+    render(
+      <ExtensionsProvider api={api} bundled={(app) => {
+        app.info.add('branch', { title: 'Branch', render: () => <span>branch content</span> })
+      }}>
+        <Consumer />
+      </ExtensionsProvider>,
+    )
+    await settle()
+    expect(screen.getByTestId('infosections').textContent).toBe('branch')
   })
 
   it('does not double-load the same extension', async () => {

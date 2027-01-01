@@ -54,6 +54,7 @@ function setup(state: ThreadState, more?: Partial<AppState>) {
     onEditorChanged: vi.fn(() => () => {}),
     editorListFiles: vi.fn(async () => ({ files: [] })),
     reviewDiff: vi.fn(async () => []),
+    branchInfo: vi.fn(async () => ({ branch: 'main', ahead: 0, behind: 0 })),
   }
   render(<App api={api} />)
   return { api, push: (s: ThreadState, extra?: Partial<AppState>) => act(() => push(wrap(s, extra ?? more))), menu: (id: string, byKey = false) => act(() => choose(id, byKey)) }
@@ -61,7 +62,9 @@ function setup(state: ThreadState, more?: Partial<AppState>) {
 const settle = () => act(() => new Promise<void>((r) => setTimeout(r, 5)))
 // jsdom reports no platform, so mod is Ctrl here; the macOS rule is tested directly.
 const key = (k: string, mod = true) => fireEvent.keyDown(document.activeElement ?? document.body, { key: k, ctrlKey: mod })
-const prompt = () => screen.getByLabelText<HTMLTextAreaElement>('Prompt')
+const prompt = () => screen.getByLabelText<HTMLDivElement>('Prompt')
+// Set text on the contenteditable composer and fire the input event.
+const setPrompt = (el: HTMLElement, text: string) => { el.textContent = text; fireEvent.input(el) }
 
 beforeEach(() => localStorage.clear())
 afterEach(cleanup)
@@ -79,8 +82,8 @@ describe('layout', () => {
     key('b'); key('j')
     expect(screen.getByLabelText('Sidebar').textContent).toContain('demo')
     expect(screen.getByLabelText('Sidebar').textContent).toContain('Fix it')
-    // Empty until extensions fill it.
-    expect(screen.getByLabelText('Info').textContent).toBe('')
+    // Shows 'No info' when no sections are registered.
+    expect(screen.getByLabelText('Info').textContent).toContain('No info')
     cleanup(); setup(ready); await settle()
     expect(screen.getByLabelText('Sidebar')).toBeTruthy()
     key('b')
@@ -226,21 +229,21 @@ describe('composer', () => {
     const { api } = setup(ready); await settle()
     expect(document.activeElement).toBe(prompt())
     fireEvent.keyDown(prompt(), { key: 'Enter' })
-    fireEvent.change(prompt(), { target: { value: 'do it' } })
+    setPrompt(prompt(), 'do it')
     fireEvent.keyDown(prompt(), { key: 'Enter', shiftKey: true })
     expect(api.prompt).not.toHaveBeenCalled()
-    fireEvent.keyDown(prompt(), { key: 'Enter' })
+    fireEvent.keyDown(prompt(), { key: 'Enter' }); await settle()
     expect(api.prompt).toHaveBeenCalledExactlyOnceWith('do it')
-    expect(prompt().value).toBe('')
+    expect(prompt().textContent).toBe('')
   })
 
   it('keeps the draft while the agent runs, and Esc stops it', async () => {
     const { api, push } = setup(ready); await settle()
     push({ ...ready, status: 'running' })
-    fireEvent.change(prompt(), { target: { value: 'next' } })
+    setPrompt(prompt(), 'next')
     fireEvent.keyDown(prompt(), { key: 'Enter' })
     expect(api.prompt).not.toHaveBeenCalled()
-    expect(prompt().value).toBe('next')
+    expect(prompt().textContent).toBe('next')
     key('Escape', false)
     fireEvent.click(screen.getByRole('button', { name: /Stop/ }))
     expect(api.stop).toHaveBeenCalledTimes(2)
@@ -248,11 +251,11 @@ describe('composer', () => {
 
   it('keeps a separate draft for each thread', async () => {
     const { push } = setup(ready); await settle()
-    fireEvent.change(prompt(), { target: { value: 'for one' } })
+    setPrompt(prompt(), 'for one')
     push(ready, { activeId: 't2' })
-    expect(prompt().value).toBe('')
+    expect(prompt().textContent).toBe('')
     push(ready, { activeId: 't1' })
-    expect(prompt().value).toBe('for one')
+    expect(prompt().textContent).toBe('for one')
   })
 
   it('changes mode', async () => {
@@ -348,44 +351,44 @@ describe('thread', () => {
 
   it('takes a prompt while the agent starts, and offers to stop it', async () => {
     const { api, push } = setup({ ...ready, status: 'starting' }); await settle()
-    fireEvent.change(prompt(), { target: { value: 'early bird' } })
-    fireEvent.keyDown(prompt(), { key: 'Enter' })
+    setPrompt(prompt(), 'early bird')
+    fireEvent.keyDown(prompt(), { key: 'Enter' }); await settle()
     expect(api.prompt).toHaveBeenCalledWith('early bird')
     push({ ...ready, status: 'starting', queued: 'early bird', items: [{ kind: 'user', id: '1', text: 'early bird' }] })
     expect(screen.getByRole('status').textContent).toBe('Starting the agent. Your message goes next.')
     // One at a time: the next is kept in the composer.
-    fireEvent.change(prompt(), { target: { value: 'and another' } })
+    setPrompt(prompt(), 'and another')
     fireEvent.keyDown(prompt(), { key: 'Enter' })
     expect(api.prompt).toHaveBeenCalledTimes(1)
-    expect(prompt().value).toBe('and another')
+    expect(prompt().textContent).toBe('and another')
     fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
     expect(api.stop).toHaveBeenCalled()
   })
 
   it('holds nothing while there is no daemon to hold it', async () => {
     const { api } = setup({ ...ready, status: 'starting', queued: undefined }); await settle()
-    fireEvent.change(prompt(), { target: { value: 'too soon' } })
+    setPrompt(prompt(), 'too soon')
     fireEvent.keyDown(prompt(), { key: 'Enter' })
     expect(api.prompt).not.toHaveBeenCalled()
-    expect(prompt().value).toBe('too soon')
+    expect(prompt().textContent).toBe('too soon')
   })
 
   it('puts an unsent prompt back once, and never over a newer draft', async () => {
     const { push } = setup(ready); await settle()
     const failed: ThreadState = { ...ready, status: 'error', error: 'no', unsent: 'early bird' }
     push(failed)
-    expect(prompt().value).toBe('early bird')
-    fireEvent.change(prompt(), { target: { value: '' } })
+    expect(prompt().textContent).toBe('early bird')
+    setPrompt(prompt(), '')
     push({ ...failed })
-    expect(prompt().value).toBe('')
-    fireEvent.change(prompt(), { target: { value: 'newer' } })
+    expect(prompt().textContent).toBe('')
+    setPrompt(prompt(), 'newer')
     push({ ...failed, unsent: 'older' })
-    expect(prompt().value).toBe('newer')
+    expect(prompt().textContent).toBe('newer')
     // The same words, sent and stopped again, come back again.
-    fireEvent.change(prompt(), { target: { value: '' } })
+    setPrompt(prompt(), '')
     push(ready)
     push(failed)
-    expect(prompt().value).toBe('early bird')
+    expect(prompt().textContent).toBe('early bird')
   })
 
   it('shows progress, errors and a way back', async () => {
@@ -657,7 +660,7 @@ describe('model picker', () => {
     const { api } = await open({ ...picking, settings: { ...picking.settings, model: { ...picking.settings.model!, choices: [...picking.settings.model!.choices, { value: 'acme/broken', name: 'Bad', provider: 'acme', detail: null }] } } })
     fireEvent.click(within(dialog()).getByRole('option', { name: /Bad/ })); await settle()
     expect(screen.getByRole('alert').textContent).toBe('Could not switch: no key')
-    fireEvent.change(prompt(), { target: { value: 'go on' } })
+    setPrompt(prompt(), 'go on')
     fireEvent.keyDown(prompt(), { key: 'Enter' })
     expect(screen.queryByRole('alert')).toBeNull()
     key('k'); fireEvent.click(screen.getByRole('option', { name: 'Thinking: low' })); await settle()
@@ -750,7 +753,7 @@ describe('approval', () => {
 
   it('does nothing with mod+enter from the prompt', async () => {
     const { api, push } = setup(ready); await settle()
-    fireEvent.change(prompt(), { target: { value: 'next' } })
+    setPrompt(prompt(), 'next')
     press()
     expect(api.prompt).not.toHaveBeenCalled()
     push(asking)
@@ -788,13 +791,13 @@ describe('new and follow-up', () => {
     expect(screen.getByRole('dialog', { name: 'Workspaces' })).toBeTruthy()
     key('o')
     const field = prompt()
-    fireEvent.change(field, { target: { value: 'one\ntwo' } })
+    setPrompt(field, 'one\ntwo')
     expect(box().classList.contains('pill')).toBe(false)
     expect(screen.getByLabelText('Workspace')).toBeTruthy()
     expect(prompt()).toBe(field)
-    fireEvent.change(field, { target: { value: 'one' } })
+    setPrompt(field, 'one')
     expect(box().classList.contains('pill')).toBe(false)
-    fireEvent.change(field, { target: { value: '' } })
+    setPrompt(field, '')
     expect(box().classList.contains('pill')).toBe(true)
     push(ready)
     expect(box().classList.contains('pill')).toBe(false)
@@ -828,7 +831,7 @@ describe('a card that appears while you are busy', () => {
   it('leaves the keyboard with someone who is writing', async () => {
     const { push } = setup({ ...ready, status: 'running' }); await settle()
     prompt().focus()
-    fireEvent.change(prompt(), { target: { value: 'half a thought' } })
+    setPrompt(prompt(), 'half a thought')
     push(ask())
     expect(document.activeElement).toBe(prompt())
   })
@@ -948,8 +951,9 @@ describe('menus', () => {
     vi.useFakeTimers()
     const { push } = setup(ready, { deleted: { id: 'a', title: 'A' } })
     await act(() => vi.advanceTimersByTimeAsync(5))
-    fireEvent.change(prompt(), { target: { value: 'go' } })
+    setPrompt(prompt(), 'go')
     fireEvent.keyDown(prompt(), { key: 'Enter' })
+    await act(async () => { /* flush promise microtasks */ })
     expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
     push(ready, { deleted: { id: 'b', title: 'B' } })
     expect(screen.getByRole('button', { name: 'Undo' })).toBeTruthy()
@@ -1112,11 +1116,11 @@ describe('side chat', () => {
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Fix it please')
     expect(document.querySelector('.thread[data-main]')).toBeTruthy()
     // Its own composer talks to the side session, with a separate draft.
-    const sidePrompt = within(panel).getByLabelText<HTMLTextAreaElement>('Prompt')
-    fireEvent.change(sidePrompt, { target: { value: 'why that?' } })
-    fireEvent.keyDown(sidePrompt, { key: 'Enter' })
+    const sidePrompt = within(panel).getByLabelText<HTMLDivElement>('Prompt')
+    setPrompt(sidePrompt, 'why that?')
+    fireEvent.keyDown(sidePrompt, { key: 'Enter' }); await settle()
     expect(api.sidePrompt).toHaveBeenCalledExactlyOnceWith('why that?')
-    expect(sidePrompt.value).toBe('')
+    expect(sidePrompt.textContent).toBe('')
     expect(within(panel).getByRole('button', { name: /^Model:/ })).toBeTruthy()
     expect(within(panel).queryByLabelText('Workspace')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Close side chat' }))
@@ -1170,10 +1174,10 @@ describe('side chat', () => {
     expect(within(panel).getByRole('alert').textContent).toBe('gone')
     fireEvent.click(within(panel).getByRole('button', { name: 'Restart the agent' }))
     expect(api.openThread).toHaveBeenCalledWith('s1')
-    expect(within(panel).getByLabelText<HTMLTextAreaElement>('Prompt').value).toBe('try again')
+    expect(within(panel).getByLabelText<HTMLDivElement>('Prompt').textContent).toBe('try again')
     push(conversation, { sideChat: side })
     act(() => { window.dispatchEvent(new Event('resize')) })
-    expect(within(panel).getByLabelText<HTMLTextAreaElement>('Prompt').value).toBe('try again')
+    expect(within(panel).getByLabelText<HTMLDivElement>('Prompt').textContent).toBe('try again')
   })
 
   it('names a side chat after its first moved excerpt, with labels and agent context', () => {
