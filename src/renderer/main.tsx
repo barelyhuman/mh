@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client'
 import type { Api } from '../shared/api'
 import { App } from './App'
+import { BranchInfo } from './BranchInfo'
 import { EditorProvider } from './EditorContext'
 import { EditorTab, EditorTabTitle } from './EditorTab'
 import { ExtensionsProvider } from './Extensions'
@@ -23,6 +24,7 @@ createRoot(document.getElementById('root')!).render(
         render: () => <EditorTab api={api} />,
       })
       app.tabs.add('review', { title: 'Review', render: () => <ReviewTab /> })
+      app.info.add('branch', { title: 'Branch', render: () => <BranchInfo /> })
     }}>
       <PlanProvider>
         <ReviewProvider>

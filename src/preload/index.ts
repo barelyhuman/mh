@@ -59,6 +59,7 @@ const api: Api = {
   },
   editorListFiles: (folder) => ipcRenderer.invoke('editor:listFiles', folder),
   reviewDiff: (folder) => ipcRenderer.invoke('review:diff', folder),
+  branchInfo: (folder) => ipcRenderer.invoke('branch:info', folder),
 }
 
 contextBridge.exposeInMainWorld('planflow', api)

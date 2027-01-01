@@ -8,6 +8,12 @@ export interface DiffFile {
   language: string
 }
 
+export interface BranchInfo {
+  branch: string
+  ahead: number
+  behind: number
+}
+
 export interface ExtInfo {
   name: string
   folder: string
@@ -65,4 +71,5 @@ export interface Api {
   onEditorChanged(listener: (path: string) => void): () => void
   editorListFiles(folder: string): Promise<{ files: string[] }>
   reviewDiff(folder: string): Promise<DiffFile[]>
+  branchInfo(folder: string): Promise<BranchInfo>
 }

@@ -29,7 +29,8 @@ export function PermissionCard({ permission, context, onAnswer }: Props) {
   // the keyboard from someone who is writing, or from an open popover.
   useEffect(() => {
     const at = document.activeElement
-    if (at instanceof HTMLTextAreaElement && at.value) return
+    const ce = at instanceof HTMLElement ? at.getAttribute('contenteditable') : null
+    if ((at instanceof HTMLTextAreaElement && at.value) || (ce !== null && ce !== 'false' && !!(at as HTMLElement).textContent)) return
     if (at?.closest('[role=dialog], dialog')) return
     reject.current?.focus()
   }, [])

@@ -5,7 +5,8 @@ import type { Api } from '../shared/api'
 import { AGENTS, DEFAULT_AGENT, initialApp, modeKind, threadTitle, type AgentName, type AppState, type ContextSegment, type OptionKind, type ThreadInfo, type WorkspaceInfo } from '../shared/thread'
 import { find, label, type Command } from './commands'
 import { useEditor } from './EditorContext'
-import { useExtensions } from './Extensions'
+import { useExtensions, type MentionSource } from './Extensions'
+import { InfoPaneContext } from './InfoPaneContext'
 import { parsePlanSteps, usePlan } from './PlanContext'
 import { useReview } from './ReviewContext'
 import { Composer } from './Composer'
@@ -59,7 +60,7 @@ export function App({ api }: { api: Api }) {
   const [question, setQuestion] = useState<Question | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [sideProblem, setSideProblem] = useState<string | null>(null)
-  const { commands: extCommands, tabs, beforeSend: beforeSendHooks, crashed, safeMode, disableExtension } = useExtensions()
+  const { commands: extCommands, tabs, infoSections, beforeSend: beforeSendHooks, mentions: extMentions, crashed, safeMode, disableExtension } = useExtensions()
   const plan = usePlan()
   const review = useReview()
   const { openEditorFile } = useEditor()
@@ -68,8 +69,8 @@ export function App({ api }: { api: Api }) {
   // One draft per thread, so switching never sends text to the wrong one.
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [picked, setPicked] = useState<Picked | null>(null)
-  const composer = useRef<HTMLTextAreaElement>(null)
-  const sideComposer = useRef<HTMLTextAreaElement>(null)
+  const composer = useRef<HTMLDivElement>(null)
+  const sideComposer = useRef<HTMLDivElement>(null)
   const [now, setNow] = useState(() => Date.now())
   // Ages in the sidebar move on by themselves.
   useEffect(() => {
@@ -244,6 +245,25 @@ export function App({ api }: { api: Api }) {
     })
   }, [active, state.status, state.folder, api, reviewSetFiles])
 
+  // Refresh info pane data when a turn ends.
+  const [infoRefresh, setInfoRefresh] = useState(0)
+  const infoSeen = useRef({ id: '', status: '' })
+  useEffect(() => {
+    const before = infoSeen.current
+    const now = { id: active, status: state.status }
+    infoSeen.current = now
+    if (before.id !== now.id) return
+    if (before.status !== 'running' || now.status !== 'ready') return
+    setInfoRefresh((n) => n + 1)
+  }, [active, state.status])
+
+  const openInfoFile = useCallback((relativePath: string) => {
+    const folder = state.folder
+    if (!folder) return
+    openEditorFile((folder.endsWith('/') ? folder : `${folder}/`) + relativePath)
+    setActiveTabPerThread((prev) => ({ ...prev, [active]: 'editor' }))
+  }, [state.folder, openEditorFile, active])
+
   // Undo is offered for a while, and only until you move on. The menu keeps it.
   useEffect(() => {
     if (!app.deleted) return setOffer(null)
@@ -294,7 +314,7 @@ export function App({ api }: { api: Api }) {
   useEffect(() => {
     if (!sideChat || sideAsking || covered.current) return
     const at = document.activeElement
-    if (at instanceof HTMLTextAreaElement && at.value) return
+    if (at instanceof HTMLDivElement && at.textContent) return
     sideComposer.current?.focus()
   }, [sideChat?.id, sideChat?.thread.status, sideAsking])
   useEffect(() => setProblem(null), [app.activeId])
@@ -460,20 +480,56 @@ export function App({ api }: { api: Api }) {
     return () => window.removeEventListener('keydown', onKey)
   }, [commands, blocked, twice])
 
+  const fileMentionSource: MentionSource = useMemo(() => ({
+    id: 'files',
+    trigger: '@',
+    search: async (query: string) => {
+      const folder = state.folder
+      if (!folder) return []
+      const { files } = await api.editorListFiles(folder)
+      const q = query.toLowerCase()
+      return files
+        .filter((f) => !q || f.toLowerCase().includes(q))
+        .slice(0, 20)
+        .map((f) => ({ id: f, label: f.split('/').pop() ?? f, detail: f }))
+    },
+  }), [state.folder, api])
+
+  const allMentions: MentionSource[] = useMemo(() => [fileMentionSource, ...extMentions], [fileMentionSource, extMentions])
+
+  const injectMentions = useCallback(async (text: string): Promise<string> => {
+    const folder = state.folder
+    if (!folder) return text
+    const pattern = /@\[([^\]]+)\]\(([^)]+)\)/g
+    const ids: string[] = []
+    let m: RegExpExecArray | null
+    while ((m = pattern.exec(text)) !== null) ids.push(m[2]!)
+    if (ids.length === 0) return text
+    const blocks: string[] = []
+    for (const id of ids) {
+      try {
+        const result = await api.editorRead((folder.endsWith('/') ? folder : folder + '/') + id)
+        if (result.content) blocks.push(`\`\`\`${id}\n${result.content}\n\`\`\``)
+      } catch { /* skip unreadable files */ }
+    }
+    if (blocks.length === 0) return text
+    return blocks.join('\n\n') + '\n\n' + text
+  }, [state.folder, api])
+
   const send = (): void => {
     if (!draft.trim()) return
     setOffer(null)
-    const text = beforeSendHooks.reduce((acc, fn) => fn(acc), draft)
+    const baseText = beforeSendHooks.reduce((acc, fn) => fn(acc), draft)
     setDraft('')
     setProblem(null)
-    void api.prompt(text)
+    void injectMentions(baseText).then((text) => api.prompt(text))
   }
   const sendSide = (): void => {
     if (!sideChat || !sideDraft.trim()) return
-    const text = beforeSendHooks.reduce((acc, fn) => fn(acc), sideDraft)
+    const baseText = beforeSendHooks.reduce((acc, fn) => fn(acc), sideDraft)
     setSideDraft('')
     setSideProblem(null)
-    void api.sidePrompt(text)
+    void injectMentions(baseText).then((text) => api.sidePrompt(text))
   }
 
   const choices: Command[] = app.workspaces.map((w) => ({
@@ -595,6 +651,7 @@ export function App({ api }: { api: Api }) {
           workspaceOpen={overlay === 'workspaces'} onWorkspace={() => setOverlay('workspaces')}
           modelOpen={overlay === 'models'} onModel={() => setOverlay('models')}
           onMode={(mode) => void api.setMode(mode)} problem={problem} inputRef={composer}
+          mentions={allMentions}
         >
           {overlay === 'workspaces' && (
             <Palette
@@ -636,7 +693,18 @@ export function App({ api }: { api: Api }) {
               </SidePanel>
             ) : (
               <aside className="info" aria-label="Info">
-                {/* Empty until extensions put their sections here. */}
+                <InfoPaneContext.Provider value={{ api, folder: state.folder, refresh: infoRefresh, openFile: openInfoFile }}>
+                  {infoSections.length === 0 ? (
+                    <div className="info-empty">No info</div>
+                  ) : (
+                    infoSections.map((section) => (
+                      <div key={section.id} className="info-section">
+                        <div className="info-section-label">{section.title}</div>
+                        {section.render()}
+                      </div>
+                    ))
+                  )}
+                </InfoPaneContext.Provider>
                 <div className="drag" />
               </aside>
             )}
