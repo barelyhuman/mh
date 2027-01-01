@@ -247,6 +247,19 @@ describe('session behaviour', () => {
     expect(session.state).toMatchObject({ status: 'error', error: 'This folder no longer exists: /no/such/folder' })
   })
 
+  it('starts the agent with the MCP servers an extension registered', async () => {
+    const made = fakeSession({}, () => ({ filesystem: { command: 'npx', args: ['-y', 'tool'] } }))
+    sessions.push(made.session)
+    const dir = folder()
+    await made.session.open(dir)
+    const turn = made.session.prompt('mcp servers')
+    await made.until((s) => s.status === 'ready' && s.items.some((i) => i.kind === 'agent'))
+    await turn
+    expect(last(made.session)).toMatchObject({
+      text: JSON.stringify([{ name: 'filesystem', command: 'npx', args: ['-y', 'tool'], env: [] }]),
+    })
+  })
+
   it('reports a command that does not exist', async () => {
     const session = new Session({ command: '/nope', args: [], env: {} }, () => {})
     await session.open(folder())

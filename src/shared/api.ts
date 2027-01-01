@@ -1,4 +1,5 @@
 import type { AgentName, AppState, ContextSegment, OptionKind } from './thread'
+import type { McpServerConfig, McpServers } from '../main/mcp'
 
 export interface DiffFile {
   path: string
@@ -65,6 +66,10 @@ export interface Api {
   disableExtension(name: string): Promise<void>
   callExtension(extName: string, id: string, ...args: unknown[]): Promise<unknown>
   openExtensionsFolder(): Promise<void>
+  /** Registers an MCP server an agent is started with, overwriting one with the same id. */
+  addMcpServer(id: string, config: McpServerConfig): Promise<void>
+  /** The MCP servers an extension registered, by id. */
+  listMcpServers(): Promise<McpServers>
   editorRead(path: string): Promise<{ content?: string; language?: string; error?: string }>
   editorWrite(path: string, content: string): Promise<{ ok?: boolean; error?: string }>
   editorWatch(path: string): Promise<void>

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { agentCommands } from '../../src/main/agent'
 import { Client } from '../../src/main/client'
 import { daemonId, spawnDaemon } from '../../src/main/launch'
+import { writeMcpServers } from '../../src/main/mcp'
 import { lines, socketPath } from '../../src/main/protocol'
 import { serve, type Server } from '../../src/main/server'
 import type { AppState } from '../../src/shared/thread'
@@ -216,6 +217,20 @@ describe('the daemon', () => {
     const root = folder()
     const made = new Client({ socket: socketPath(root), id: 'x', spawn: () => {}, onState: () => {}, timeout: 100 })
     await expect(made.start()).rejects.toThrow('daemon.log')
+  })
+
+  it('starts its agents with the MCP servers extensions registered', async () => {
+    const root = folder()
+    writeMcpServers(root, { filesystem: { command: 'npx', args: ['-y', '@modelcontextprotocol/server-filesystem', root] } })
+    const { client: a } = await started(root)
+    await a.call('prompt', 'mcp servers')
+    const after = await until(a, (s) => s.thread.items.some((i) => i.kind === 'agent'))
+    expect(after.thread.items.filter((i) => i.kind === 'agent').at(-1)).toMatchObject({
+      text: JSON.stringify([{
+        name: 'filesystem', command: 'npx',
+        args: ['-y', '@modelcontextprotocol/server-filesystem', root], env: [],
+      }]),
+    })
   })
 })
 

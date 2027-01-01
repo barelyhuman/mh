@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import type { Api, ExtInfo, ExtListResult } from '../shared/api'
 import type { AppState } from '../shared/thread'
+import type { McpServers } from '../main/mcp'
 
 const api: Api = {
   getState: () => ipcRenderer.invoke('state:get'),
@@ -49,6 +50,8 @@ const api: Api = {
   disableExtension: (name) => ipcRenderer.invoke('extension:disable', name),
   callExtension: (extName, id, ...args) => ipcRenderer.invoke('ext:call', extName, id, ...args),
   openExtensionsFolder: () => ipcRenderer.invoke('extensions:open-folder'),
+  addMcpServer: (id, config) => ipcRenderer.invoke('mcpServers:add', id, config) as Promise<void>,
+  listMcpServers: () => ipcRenderer.invoke('mcpServers:list') as Promise<McpServers>,
   editorRead: (path) => ipcRenderer.invoke('editor:read', path),
   editorWrite: (path, content) => ipcRenderer.invoke('editor:write', path, content),
   editorWatch: (path) => ipcRenderer.invoke('editor:watch', path),

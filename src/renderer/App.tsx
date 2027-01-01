@@ -91,6 +91,15 @@ export function App({ api }: { api: Api }) {
   }, [api])
 
   const state = app.thread
+
+  // The bundled filesystem server: every agent is started with file tools in the folder being worked in.
+  useEffect(() => {
+    if (!state.folder) return
+    void api.addMcpServer('filesystem', {
+      command: 'npx',
+      args: ['-y', '@modelcontextprotocol/server-filesystem', state.folder],
+    })
+  }, [api, state.folder])
   const active = app.activeId ?? ''
   const activeTab = activeTabPerThread[active] ?? 'chat'
   const setActiveTab = (tabId: string): void => setActiveTabPerThread((prev) => ({ ...prev, [active]: tabId }))

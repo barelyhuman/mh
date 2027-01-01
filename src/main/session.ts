@@ -10,6 +10,7 @@ import { initialState, modeKind, reduce, type Chosen, type Event, type Item, typ
 import type { AgentCommand } from './agent'
 import { settings } from './options'
 import { detail, merge, type Call } from './tools'
+import { acpServers, type McpServers } from './mcp'
 
 interface Live {
   child: ChildProcessWithoutNullStreams
@@ -58,7 +59,7 @@ export class Session {
   /** Whether the settings in the state are the agent's own, not remembered ones. */
   reported = false
 
-  constructor(private command: AgentCommand, public onChange: (state: ThreadState) => void) {}
+  constructor(private command: AgentCommand, public onChange: (state: ThreadState) => void, private registered: () => McpServers = () => ({})) {}
 
   private emit(event: Event): void {
     this.state = reduce(this.state, event)
@@ -101,11 +102,13 @@ export class Session {
         .onRequest(methods.client.session.requestPermission, ({ params }) => this.ask(live, params))
         .connect(ndJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>))
       const agent = live.connection.agent
+      // What extensions registered joins the session at its start, so the agent has their tools from the first turn.
+      const mcpServers = acpServers(this.registered())
       const init = await agent.request(methods.agent.initialize, { protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
       let created: { modes?: NewSessionResponse['modes']; configOptions?: SessionConfigOption[] | null } | null = null
       const can = init.agentCapabilities
       if (saved?.sessionId && (can?.sessionCapabilities?.resume || can?.loadSession)) {
-        const params = { sessionId: saved.sessionId, cwd: folder, mcpServers: [] }
+        const params = { sessionId: saved.sessionId, cwd: folder, mcpServers }
         try {
           // Loading replays the history, which is already stored here and so is ignored.
           created = can.sessionCapabilities?.resume
@@ -118,7 +121,7 @@ export class Session {
       }
       const resumed = created !== null
       if (!created) {
-        const fresh = await agent.request(methods.agent.session.new, { cwd: folder, mcpServers: [] })
+        const fresh = await agent.request(methods.agent.session.new, { cwd: folder, mcpServers })
         live.sessionId = fresh.sessionId
         const meta = fresh._meta as { piAcp?: { startupInfo?: unknown } } | null | undefined
         if (typeof meta?.piAcp?.startupInfo === 'string') live.banner = meta.piAcp.startupInfo
