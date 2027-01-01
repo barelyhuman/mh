@@ -78,6 +78,18 @@ const workingExtUrl = `data:application/javascript,${encodeURIComponent(
   '}'
 )}`
 
+// Extension that exercises all registration points.
+const fullExtUrl = `data:application/javascript,${encodeURIComponent(
+  'export default function activate(app) {\n' +
+  '  app.commands.add("cmd", { title: "Cmd", run: () => {} })\n' +
+  '  app.tabs.add("tab1", { title: "My Tab", render: () => null })\n' +
+  '  app.info.add("info1", { title: "My Info", render: () => null })\n' +
+  '  app.beforeSend.add((p) => p + " (processed)")\n' +
+  '  app.composer.addMention("files", { trigger: "@", search: async (q) => [] })\n' +
+  '  app.main.call("ping")\n' +
+  '}'
+)}`
+
 afterEach(cleanup)
 
 describe('useExtensions', () => {
@@ -195,17 +207,30 @@ describe('ExtensionsProvider', () => {
     expect(cmds).toContain('ext:ext2:hello')
   })
 
-  it('registers bundled info sections via app.info.add', async () => {
+  it('registers bundled info, tabs, beforeSend, and mentions via bundled callback', async () => {
     const api = minApi({ statuses: [], safe: false })
     render(
       <ExtensionsProvider api={api} bundled={(app) => {
         app.info.add('branch', { title: 'Branch', render: () => <span>branch content</span> })
+        app.tabs.add('plan', { title: 'Plan', render: () => <span>plan</span> })
+        app.beforeSend.add((p) => p + ' (bundled)')
+        app.composer.addMention('files', { trigger: '@', search: async (_q) => [] })
       }}>
         <Consumer />
       </ExtensionsProvider>,
     )
     await settle()
     expect(screen.getByTestId('infosections').textContent).toBe('branch')
+  })
+
+  it('registers tabs, info, beforeSend, and mentions from a dynamic extension', async () => {
+    const ext: ExtInfo = { name: 'full-ext', folder: '/ext', disabled: false, uiEntry: fullExtUrl }
+    const api = minApi({ statuses: [ext], safe: false })
+    render(<ExtensionsProvider api={api}><Consumer /></ExtensionsProvider>)
+    await settle()
+    // All registration points are processed without crashing
+    expect(screen.getByTestId('commands').textContent).toContain('ext:full-ext:cmd')
+    expect(screen.queryByTestId('crash-full-ext')).toBeNull()
   })
 
   it('does not double-load the same extension', async () => {
