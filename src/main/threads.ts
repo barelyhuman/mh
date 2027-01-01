@@ -4,6 +4,7 @@ import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { DEFAULT_AGENT, initialState, sideChatContext, sideChatTitle, threadTitle, type AgentName, type AppState, type Chosen, type ContextKind, type ContextSegment, type OptionKind, type SideChatState, type ThreadState, type WorkspaceInfo } from '../shared/thread'
 import type { AgentCommands } from './agent'
+import { readMcpServers } from './mcp'
 import { Session } from './session'
 import type { RemovedThread, Store } from './store'
 import { createWorktree, isGitRepo, removeWorktree } from './worktrees'
@@ -37,7 +38,7 @@ export class Threads {
 
   private readonly worktreesDir: string
 
-  constructor(private store: Store, private commands: AgentCommands, root: string, private onChange: () => void, private options: ThreadOptions = {}) {
+  constructor(private store: Store, private commands: AgentCommands, private root: string, private onChange: () => void, private options: ThreadOptions = {}) {
     this.home = join(root, 'workspace')
     this.worktreesDir = join(root, 'worktrees')
     mkdirSync(this.home, { recursive: true })
@@ -430,7 +431,7 @@ export class Threads {
 
   private add(id: string, workspace: string, agent: AgentName, spare?: Spare): Live {
     const ready = spare?.session
-    const session: Session = ready ?? new Session(this.commands[agent], () => {})
+    const session: Session = ready ?? this.opened(agent)
     session.onChange = (state) => this.changed(id, session, state)
     session.onContextSent = () => this.contextSent(id, session)
     const entry: Live = { session, workspace, agent, status: ready?.state.status ?? 'idle', born: spare?.born ?? Date.now() }
@@ -497,9 +498,14 @@ export class Threads {
   }
 
   private warm(agent: AgentName, workspace: string): void {
-    const session = new Session(this.commands[agent], () => {})
+    const session = this.opened(agent)
     this.keep(agent, { session, workspace, born: Date.now() })
     void session.open(workspace, undefined, this.store.lastChoice(agent), this.store.offered(agent))
+  }
+
+  /** A session joins what extensions registered, so its agent has their tools from its first turn. */
+  private opened(agent: AgentName): Session {
+    return new Session(this.commands[agent], () => {}, () => readMcpServers(this.root))
   }
 
   private recycle(): void {

@@ -47,7 +47,7 @@ function setup(state: ThreadState, more?: Partial<AppState>) {
     getExtensions: vi.fn(async () => ({ statuses: [], safe: false })),
     onExtensionsChange: vi.fn(() => () => {}), onExtensionReload: vi.fn(() => () => {}),
     disableExtension: vi.fn(async () => {}), callExtension: vi.fn(async () => {}),
-    openExtensionsFolder: vi.fn(async () => {}),
+    openExtensionsFolder: vi.fn(async () => {}), addMcpServer: vi.fn(async () => {}), listMcpServers: vi.fn(async () => ({})),
     editorRead: vi.fn(async () => ({ content: '', language: 'plaintext' })),
     editorWrite: vi.fn(async () => ({ ok: true })),
     editorWatch: vi.fn(async () => {}),

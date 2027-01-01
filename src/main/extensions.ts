@@ -5,6 +5,7 @@ import { watch } from 'node:fs'
 import { mkdir, readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { mcpServerConfig, readMcpServers, writeMcpServers, type McpServers } from './mcp'
 
 export interface ExtStatus {
   name: string
@@ -74,6 +75,15 @@ export function loadExtensions(ipcMain: IpcMain, root: string, safe: boolean): v
   ipcMain.handle('extensions:open-folder', async () => {
     await shell.openPath(extDir)
   })
+
+  /** MCP servers registered by extensions, kept where the agents' daemon reads them. */
+  const mcpServers: McpServers = readMcpServers(root)
+  ipcMain.handle('mcpServers:add', (_event, id: unknown, config: unknown) => {
+    const server = mcpServerConfig(config)
+    mcpServers[String(id)] = server
+    writeMcpServers(root, mcpServers)
+  })
+  ipcMain.handle('mcpServers:list', () => ({ ...mcpServers }))
 
   const onRegister = (event: Electron.IpcMainEvent): void => {
     windows = windows.filter((wc) => !wc.isDestroyed())

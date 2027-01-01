@@ -44,6 +44,8 @@ const chunk = (text, meta) => ({ sessionUpdate: 'agent_message_chunk', content: 
 const notify = { piAcp: { notify: { level: 'info' } } }
 let cancel = () => {}
 let turn = 0
+// What the client gave the session as its MCP servers, to be asked about.
+let mcp = []
 
 const app = agent({ name: 'fake' })
   .onRequest(methods.agent.initialize, async () => {
@@ -58,6 +60,7 @@ const app = agent({ name: 'fake' })
   })
   .onRequest(methods.agent.session.new, ({ params, client }) => {
     cwd = params.cwd
+    mcp = params.mcpServers
     sessionId = `s-${process.pid}`
     if (!process.env.FAKE_BANNER) return { sessionId, modes: modes(), configOptions: configOptions() }
     const update = (u) => client.notify(methods.client.session.update, { sessionId, update: u })
@@ -70,6 +73,7 @@ const app = agent({ name: 'fake' })
   .onRequest(methods.agent.session.load, async ({ params, client }) => {
     if (process.env.FAKE_RESUME_FAIL) throw new Error('session not found')
     cwd = params.cwd
+    mcp = params.mcpServers
     sessionId = params.sessionId
     resumed = true
     await client.notify(methods.client.session.update, { sessionId, update: chunk('replayed history') })
@@ -78,6 +82,7 @@ const app = agent({ name: 'fake' })
   .onRequest(methods.agent.session.resume, ({ params }) => {
     if (process.env.FAKE_RESUME_FAIL) throw new Error('session not found')
     cwd = params.cwd
+    mcp = params.mcpServers
     sessionId = params.sessionId
     resumed = true
     return { modes: modes(), configOptions: configOptions() }
@@ -104,6 +109,8 @@ const app = agent({ name: 'fake' })
 
     // A banner held back until the first turn, as pi-acp can do.
     if (text.includes('late banner')) { await update(chunk(BANNER)); await say('Hello.'); return { stopReason: 'end_turn' } }
+    // What the client started this session with as its MCP servers.
+    if (text.includes('mcp servers')) { await update(chunk(JSON.stringify(mcp))); return { stopReason: 'end_turn' } }
     if (text.includes('notify')) { await update(chunk('Switched to another model.', notify)); await say('Done.'); return { stopReason: 'end_turn' } }
     // As pi-acp reports an expired login.
     if (text.includes('signin')) throw RequestError.authRequired({}, 'OAuth refresh failed for anthropic: Anthropic token refresh request failed. url=https://example.invalid; details=x')

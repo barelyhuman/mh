@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Api, ExtInfo } from '../shared/api'
+import type { McpServerConfig } from '../main/mcp'
 import type { Command } from './commands'
 
 export type RowActionPoint = string
@@ -54,6 +55,7 @@ interface PlanFlow {
   info: { add(id: string, def: InfoSection): void }
   beforeSend: { add(fn: BeforeSendFn): void }
   composer: { addMention(id: string, def: { trigger: string; search(query: string): Promise<MentionItem[]>; render?(item: MentionItem): ReactNode }): void }
+  mcpServers: { add(id: string, def: McpServerConfig): void }
   main: { call(id: string, ...args: unknown[]): Promise<unknown> }
 }
 
@@ -117,6 +119,7 @@ export function ExtensionsProvider({ api, bundled, children }: { api: Api; bundl
       info: { add: (id, def) => { extRegs.info.push({ id, ...def }) } },
       beforeSend: { add: (fn) => { extRegs.beforeSend.push(fn) } },
       composer: { addMention: (id, def) => { extRegs.mentions.push({ id, ...def }) } },
+      mcpServers: { add: (id, def) => { void api.addMcpServer(id, def).catch(() => {}) } },
       main: { call: () => Promise.resolve() },
     })
   }
@@ -153,6 +156,9 @@ export function ExtensionsProvider({ api, bundled, children }: { api: Api; bundl
           },
           composer: {
             addMention: (id, def) => { extRegs.mentions.push({ id, ...def }) },
+          },
+          mcpServers: {
+            add: (id, def) => { void api.addMcpServer(id, def).catch(() => {}) },
           },
           main: { call: (id, ...args) => api.callExtension(ext.name, id, ...args) },
         })

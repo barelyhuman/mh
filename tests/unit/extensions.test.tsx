@@ -86,6 +86,7 @@ const fullExtUrl = `data:application/javascript,${encodeURIComponent(
   '  app.info.add("info1", { title: "My Info", render: () => null })\n' +
   '  app.beforeSend.add((p) => p + " (processed)")\n' +
   '  app.composer.addMention("files", { trigger: "@", search: async (q) => [] })\n' +
+  '  app.mcpServers.add("fs", { command: "sh", args: ["mcp"] })\n' +
   '  app.main.call("ping")\n' +
   '}'
 )}`
@@ -208,29 +209,34 @@ describe('ExtensionsProvider', () => {
   })
 
   it('registers bundled info, tabs, beforeSend, and mentions via bundled callback', async () => {
-    const api = minApi({ statuses: [], safe: false })
+    const addMcpServer = vi.fn(async () => {})
+    const api = minApi({ statuses: [], safe: false }, { addMcpServer })
     render(
       <ExtensionsProvider api={api} bundled={(app) => {
         app.info.add('branch', { title: 'Branch', render: () => <span>branch content</span> })
         app.tabs.add('plan', { title: 'Plan', render: () => <span>plan</span> })
         app.beforeSend.add((p) => p + ' (bundled)')
         app.composer.addMention('files', { trigger: '@', search: async (_q) => [] })
+        app.mcpServers.add('filesystem', { command: 'npx', args: ['tool'] })
       }}>
         <Consumer />
       </ExtensionsProvider>,
     )
     await settle()
     expect(screen.getByTestId('infosections').textContent).toBe('branch')
+    expect(addMcpServer).toHaveBeenCalledWith('filesystem', { command: 'npx', args: ['tool'] })
   })
 
   it('registers tabs, info, beforeSend, and mentions from a dynamic extension', async () => {
     const ext: ExtInfo = { name: 'full-ext', folder: '/ext', disabled: false, uiEntry: fullExtUrl }
-    const api = minApi({ statuses: [ext], safe: false })
+    const addMcpServer = vi.fn(async () => {})
+    const api = minApi({ statuses: [ext], safe: false }, { addMcpServer })
     render(<ExtensionsProvider api={api}><Consumer /></ExtensionsProvider>)
     await settle()
     // All registration points are processed without crashing
     expect(screen.getByTestId('commands').textContent).toContain('ext:full-ext:cmd')
     expect(screen.queryByTestId('crash-full-ext')).toBeNull()
+    expect(addMcpServer).toHaveBeenCalledWith('fs', { command: 'sh', args: ['mcp'] })
   })
 
   it('does not double-load the same extension', async () => {
