@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { App } from '../../src/renderer/App'
 import { find, label, matches, search, type Command } from '../../src/renderer/commands'
+import { ExtensionsProvider } from '../../src/renderer/Extensions'
 import type { Api } from '../../src/shared/api'
 import { contextRole, initialApp, initialState, reduce, sideChatContext, sideChatTitle, threadTitle, type AppState, type SideChatState, type ThreadState, type WorkspaceInfo } from '../../src/shared/thread'
 
@@ -30,7 +31,7 @@ const home: WorkspaceInfo = { path: '/root/workspace', name: 'home', label: '~/.
 const demo: WorkspaceInfo = { path: '/work/demo', name: 'demo', label: '/work/demo', home: false, threads: [{ id: 't1', title: 'Fix it', agent: 'pi', running: false, waiting: false, used: 1 }] }
 const wrap = (thread: ThreadState, more: Partial<AppState> = {}): AppState => ({ workspaces: [home, demo], activeId: 't1', agent: 'pi', recent: [], thread, ...more })
 
-function setup(state: ThreadState, more?: Partial<AppState>) {
+function setup(state: ThreadState, more?: Partial<AppState>, bundled?: (app: { tabs: { add(id: string, def: { title: string; render: () => React.ReactNode }): void } }) => void) {
   let push: (s: AppState) => void = () => {}
   let choose: (id: string, byKey: boolean) => void = () => {}
   const api: Api = {
@@ -47,6 +48,7 @@ function setup(state: ThreadState, more?: Partial<AppState>) {
     getExtensions: vi.fn(async () => ({ statuses: [], safe: false })),
     onExtensionsChange: vi.fn(() => () => {}), onExtensionReload: vi.fn(() => () => {}),
     disableExtension: vi.fn(async () => {}), callExtension: vi.fn(async () => {}),
+    onExtensionEvent: vi.fn(() => () => {}),
     openExtensionsFolder: vi.fn(async () => {}),
     editorRead: vi.fn(async () => ({ content: '', language: 'plaintext' })),
     editorWrite: vi.fn(async () => ({ ok: true })),
@@ -56,7 +58,8 @@ function setup(state: ThreadState, more?: Partial<AppState>) {
     reviewDiff: vi.fn(async () => []),
     branchInfo: vi.fn(async () => ({ branch: 'main', ahead: 0, behind: 0 })),
   }
-  render(<App api={api} />)
+  const app = <App api={api} />
+  render(bundled ? <ExtensionsProvider api={api} bundled={bundled}>{app}</ExtensionsProvider> : app)
   return { api, push: (s: ThreadState, extra?: Partial<AppState>) => act(() => push(wrap(s, extra ?? more))), menu: (id: string, byKey = false) => act(() => choose(id, byKey)) }
 }
 const settle = () => act(() => new Promise<void>((r) => setTimeout(r, 5)))
@@ -262,6 +265,34 @@ describe('composer', () => {
     const { api } = setup(ready); await settle()
     fireEvent.change(screen.getByLabelText('Mode'), { target: { value: 'plan' } })
     expect(api.setMode).toHaveBeenCalledWith('plan')
+  })
+})
+
+describe('the terminal tab', () => {
+  it('opens with ⌘T, takes over the view, and closes with ⌘W', async () => {
+    setup(ready, {}, (app) => app.tabs.add('terminal', { title: 'Terminal', render: () => <div data-testid="terminal" /> }))
+    await settle()
+    const pill = screen.getByRole('tab', { name: 'Terminal' })
+    expect(pill.getAttribute('aria-selected')).toBe('false')
+    key('t')
+    await settle()
+    expect(pill.getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByTestId('terminal')).toBeTruthy()
+    key('w')
+    await settle()
+    expect(screen.queryByTestId('terminal')).toBeNull()
+    expect(pill.getAttribute('aria-selected')).toBe('false')
+  })
+
+  it('closes the terminal only while it is open', async () => {
+    setup(ready)
+    await settle()
+    // Without the tab, ⌘W has nothing to close and must leave the view alone.
+    expect(screen.queryByRole('tab', { name: 'Terminal' })).toBeNull()
+    key('w')
+    await settle()
+    expect(screen.queryByTestId('terminal')).toBeNull()
+    expect(screen.getByLabelText('Prompt')).toBeTruthy()
   })
 })
 

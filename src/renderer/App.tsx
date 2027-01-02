@@ -403,6 +403,8 @@ export function App({ api }: { api: Api }) {
         if (folder) void api.reviewDiff(folder).then(reviewSetFiles)
       },
     },
+    { id: 'terminal.open', title: 'Open terminal', key: 'mod+t', run: () => setActiveTab('terminal') },
+    { id: 'terminal.close', title: 'Close terminal', key: 'mod+w', enabled: () => activeTab === 'terminal', run: () => setActiveTab('chat') },
 
     ...extCommands,
     { id: 'stop', title: 'Stop the agent', key: 'escape', enabled: () => running, run: () => void api.stop() },
@@ -423,7 +425,7 @@ export function App({ api }: { api: Api }) {
     })),
     ...(state.settings.thinking?.choices ?? []).map((c) => ({ id: `thinking.${c.value}`, title: `Thinking: ${c.name}`, run: () => choose('thinking', c.value) })),
   ], [api, running, sideRunning, saved, workspace, state.folder, state.modes, state.settings.thinking, choose, permission, sidePermission, askRemoveThread, askRemoveWorkspace, toggleSidebar, toggleInfo,
-    app.deleted, restartAgents, picked, moveSelection, sideChat, closeSide, extCommands, reviewSetFiles])
+    app.deleted, restartAgents, picked, moveSelection, sideChat, closeSide, extCommands, reviewSetFiles, activeTab])
 
   const editorFileCommands = useMemo<Command[]>(() => {
     const folder = state.folder

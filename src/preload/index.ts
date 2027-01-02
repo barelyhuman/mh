@@ -48,6 +48,11 @@ const api: Api = {
   },
   disableExtension: (name) => ipcRenderer.invoke('extension:disable', name),
   callExtension: (extName, id, ...args) => ipcRenderer.invoke('ext:call', extName, id, ...args),
+  onExtensionEvent: (channel, listener) => {
+    const handle = (_event: IpcRendererEvent, ...args: unknown[]): void => listener(...args)
+    ipcRenderer.on(channel, handle)
+    return () => ipcRenderer.removeListener(channel, handle)
+  },
   openExtensionsFolder: () => ipcRenderer.invoke('extensions:open-folder'),
   editorRead: (path) => ipcRenderer.invoke('editor:read', path),
   editorWrite: (path, content) => ipcRenderer.invoke('editor:write', path, content),

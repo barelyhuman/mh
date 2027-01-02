@@ -158,6 +158,13 @@ header button { -webkit-app-region: no-drag; white-space: nowrap; }
 
 /* Plan tab */
 .tab-view { flex: 1 1 0; min-height: 0; overflow: auto; }
+.terminal-tab { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+.terminal-host { flex: 1 1 0; min-height: 0; background: var(--bg); }
+.terminal-host .xterm { height: 100%; }
+/* The viewport is the empty area below the last row; it takes the bg, not xterm's black. */
+.terminal-host .xterm-viewport { background-color: transparent; }
+.terminal-empty { align-items: center; justify-content: center; color: var(--grey); }
+.terminal-error { flex: none; padding: 6px 12px; font-size: 12px; color: var(--minus); border-top: 1px solid var(--line); background: var(--card); }
 .plan-tab { min-height: 100%; }
 .editor-tab { overflow: hidden; display: flex; flex-direction: column; }
 .editor-monaco { flex: 1 1 0; min-height: 0; }

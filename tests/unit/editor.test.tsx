@@ -51,6 +51,7 @@ function makeApi(overrides: Partial<Api> = {}): Api {
     onExtensionReload: vi.fn(noop),
     disableExtension: vi.fn(async () => {}),
     callExtension: vi.fn(async () => {}),
+    onExtensionEvent: vi.fn(() => () => {}),
     openExtensionsFolder: vi.fn(async () => {}),
     editorRead: vi.fn(async () => ({ content: 'hello world', language: 'typescript' })),
     editorWrite: vi.fn(async () => ({ ok: true })),

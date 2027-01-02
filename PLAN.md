@@ -64,6 +64,7 @@ Rules
 | Chat, composer, thread list | Editor tab |
 | Command palette and keybindings | Review tab |
 | ACP connection, stop, permission prompts | Worktrees |
+| The extension's Node side | Terminal tab |
 | Extension loader, safe mode | |
 | The agent daemon | |
 

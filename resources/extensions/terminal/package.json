@@ -1,0 +1,8 @@
+{
+  "name": "terminal",
+  "apiVersion": "1",
+  "entry": {
+    "main": "main.ts",
+    "ui": "ui.tsx"
+  }
+}

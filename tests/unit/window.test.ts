@@ -6,7 +6,7 @@ import { enabled, menuTemplate } from '../../src/main/menu'
 import { background, saveBounds, savedBounds, textMenu } from '../../src/main/window'
 import { initialState, type AppState } from '../../src/shared/thread'
 
-type Item = { id?: string; label?: string; role?: string; submenu?: Item[]; click?: (item: unknown, window: unknown, event: unknown) => void }
+type Item = { id?: string; label?: string; role?: string; accelerator?: string; submenu?: Item[]; click?: (item: unknown, window: unknown, event: unknown) => void }
 
 describe('menu bar', () => {
   const build = (development = false) => {
@@ -28,6 +28,14 @@ describe('menu bar', () => {
     expect(build().items.map((i) => i.role)).not.toContain('reload')
     expect(build(true).items.map((i) => i.role)).toContain('reload')
     expect(build().menus.map((m) => m.role ?? m.label)).toEqual(['appMenu', 'File', 'editMenu', 'View', 'Agent', 'windowMenu'])
+  })
+
+  it('opens the terminal with ⌘T, and ⌘W closes the tab, not the window', () => {
+    const { item, items } = build()
+    expect(item('terminal.open').accelerator).toBe('CmdOrCtrl+T')
+    expect(item('terminal.close').accelerator).toBe('CmdOrCtrl+W')
+    expect(items.filter((i) => i.role === 'close')).toHaveLength(1)
+    expect(items.find((i) => i.role === 'close')!.accelerator).toBe('CmdOrCtrl+Shift+W')
   })
 
   it('enables what can be used', () => {

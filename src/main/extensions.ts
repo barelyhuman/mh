@@ -24,7 +24,12 @@ interface ExtManifest {
 export interface PlanFlowMain {
   handle(id: string, fn: (...args: unknown[]) => unknown): void
   git(args: string[]): Promise<string>
+  /** Sends to every open window: a stream of output, e.g. a terminal's. */
+  emit(channel: string, ...args: unknown[]): void
 }
+
+/** A bundled extension's Node side, activated with the loader's own at startup. */
+export interface BundledMain { name: string; activate(app: PlanFlowMain): void }
 
 type Handler = (...args: unknown[]) => unknown
 
@@ -39,7 +44,7 @@ function runGit(args: string[], cwd: string): Promise<string> {
 
 const CURRENT_API_VERSION = '1'
 
-export function loadExtensions(ipcMain: IpcMain, root: string, safe: boolean): void {
+export function loadExtensions(ipcMain: IpcMain, root: string, safe: boolean, bundled: BundledMain[] = []): void {
   const extDir = join(root, 'extensions')
   const handlers = new Map<string, Map<string, Handler>>()
   const statuses: ExtStatus[] = []
@@ -86,6 +91,17 @@ export function loadExtensions(ipcMain: IpcMain, root: string, safe: boolean): v
 
   if (safe) return
 
+  // Bundled extensions use the same API as folder ones; a same-named folder is refused below.
+  for (const ext of bundled) {
+    const extMap = new Map<string, Handler>()
+    handlers.set(ext.name, extMap)
+    ext.activate({
+      handle(id, fn) { extMap.set(id, fn) },
+      git: (args) => runGit(args, join(root, 'workspace')),
+      emit: broadcast,
+    })
+  }
+
   async function loadMainEntry(extName: string, folder: string, mainFile: string): Promise<void> {
     const url = pathToFileURL(join(folder, mainFile)).href
     const mod = await import(/* @vite-ignore */ url) as { default?: (api: PlanFlowMain) => void }
@@ -95,6 +111,7 @@ export function loadExtensions(ipcMain: IpcMain, root: string, safe: boolean): v
     mod.default({
       handle(id, fn) { extMap.set(id, fn) },
       git: (args) => runGit(args, join(root, 'workspace')),
+      emit: broadcast,
     })
   }
 
@@ -108,6 +125,9 @@ export function loadExtensions(ipcMain: IpcMain, root: string, safe: boolean): v
       }
       if (apiVersion !== CURRENT_API_VERSION) {
         throw new Error(`apiVersion ${apiVersion} is not supported (need ${CURRENT_API_VERSION})`)
+      }
+      if (handlers.has(name)) {
+        throw new Error('name is taken by a bundled extension')
       }
       const mainFile = typeof entry.main === 'string' ? entry.main : 'main.js'
       const uiFile = typeof entry.ui === 'string' ? entry.ui : undefined

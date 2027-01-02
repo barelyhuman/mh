@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { Client } from './client'
 import { loadExtensions } from './extensions'
 import { registerFileHandlers } from './files'
+import terminalMain from '../../resources/extensions/terminal/main'
 import { daemonId, spawnDaemon } from './launch'
 import { enabled, menuTemplate } from './menu'
 import { socketPath } from './protocol'
@@ -21,7 +22,8 @@ let window: BrowserWindow | null = null
 
 const root = process.env['PLANFLOW_HOME'] || join(homedir(), '.planflow')
 const safeMode = process.argv.includes('--safe-mode')
-loadExtensions(ipcMain, root, safeMode)
+// The built-in bundled extensions, activated with the same API as folder ones.
+loadExtensions(ipcMain, root, safeMode, [{ name: 'terminal', activate: terminalMain }])
 registerFileHandlers(ipcMain, () => window)
 
 function publish(state: AppState): void {

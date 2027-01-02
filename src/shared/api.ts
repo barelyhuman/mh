@@ -64,6 +64,8 @@ export interface Api {
   onExtensionReload(listener: (name: string) => void): () => void
   disableExtension(name: string): Promise<void>
   callExtension(extName: string, id: string, ...args: unknown[]): Promise<unknown>
+  /** Listens to what an extension's Node side emits to this window, e.g. `terminal:data`. */
+  onExtensionEvent(channel: string, listener: (...args: unknown[]) => void): () => void
   openExtensionsFolder(): Promise<void>
   editorRead(path: string): Promise<{ content?: string; language?: string; error?: string }>
   editorWrite(path: string, content: string): Promise<{ ok?: boolean; error?: string }>
